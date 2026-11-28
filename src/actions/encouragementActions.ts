@@ -121,7 +121,6 @@ export async function getEncouragement(
     if (searchField === "reason") {
       where.reason = { contains: searchValue, mode: "insensitive" };
     }
-    // برای جستجوی نام، پایه و کلاس باید در سرور شرط اضافه شود که برای سادگی فعلاً از آن صرف‌نظر می‌کنیم
   }
 
   try {
@@ -137,7 +136,7 @@ export async function getEncouragement(
               student: true,
               klass: true,
               paye: true,
-              phone: true,
+              // ⬇⬇ phone از Student گرفته می‌شود (نه StudentEnrollment)
             },
           },
         },
@@ -222,7 +221,12 @@ export async function getAllEncouragementsForExport() {
     where: { studentEnrollment: { schoolId, academicYearId } },
     include: {
       studentEnrollment: {
-        include: { student: true, klass: true, paye: true },
+        include: {
+          student: true,
+          klass: true,
+          paye: true,
+          // ⬇⬇ phone از Student گرفته می‌شود (نه StudentEnrollment)
+        },
       },
     },
     orderBy: { date: "desc" },
