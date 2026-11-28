@@ -228,6 +228,9 @@ export default function AbsenceComp({
                 <SortableTh field="klass" sortable title="کلاس">
                   <TextSearch field="klass" placeholder="جستجوی کلاس..." />
                 </SortableTh>
+                <SortableTh field="phone" sortable title="تلفن">
+                  <TextSearch field="klass" placeholder="جستجوی تلفن..." />
+                </SortableTh>
                 <SortableTh field="date" sortable title="تاریخ غیبت">
                   <DateSearch field="date" />
                 </SortableTh>
@@ -270,6 +273,7 @@ export default function AbsenceComp({
                       </Td>
                       <Td>{item?.studentEnrollment?.paye?.title}</Td>
                       <Td>{item?.studentEnrollment?.klass?.title}</Td>
+                      <Td>{item?.studentEnrollment?.student?.phone}</Td>
                       <Td>{convertGregorianToJalali(new Date(item.date))}</Td>
                       <Td>
                         {item.isFullDay ? (

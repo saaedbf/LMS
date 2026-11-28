@@ -37,6 +37,7 @@ export default async function SettingsPage() {
             showAbsencesInStudentPanel: res.data.showAbsencesInStudentPanel,
             showReportCardsInStudentPanel:
               res.data.showReportCardsInStudentPanel,
+            passingScore: res.data.passingScore, // ⬅️ جدید
           }}
         />
       </div>

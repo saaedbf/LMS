@@ -32,6 +32,7 @@ type Props = {
     showDisciplinaryInStudentPanel: boolean;
     showAbsencesInStudentPanel: boolean;
     showReportCardsInStudentPanel: boolean;
+    passingScore: number; // ⬅️ جدید
   };
 };
 
@@ -241,6 +242,41 @@ export default function SchoolSettingsForm({ initialData }: Props) {
           {errors.dailyBellCount && (
             <p className="mt-2 text-xs text-rose-600">
               {errors.dailyBellCount.message}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* ==========================================
+    بخش ۳: حداقل نمره قبولی
+========================================== */}
+      <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mb-4 flex items-center gap-2 border-b border-zinc-100 pb-3 dark:border-zinc-800">
+          <AlertTriangle size={20} className="text-rose-600" />
+          <h2 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
+            حداقل نمره قبولی
+          </h2>
+        </div>
+
+        <p className="mb-4 text-xs text-zinc-500 dark:text-zinc-400">
+          نمرات پایین‌تر از این عدد در کارنامه با رنگ قرمز نمایش داده می‌شوند.
+        </p>
+
+        <div className="max-w-xs">
+          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            حداقل نمره (۰ تا ۲۰):
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={20}
+            step={0.5}
+            {...register("passingScore", { valueAsNumber: true })}
+            className="w-full rounded-lg border border-zinc-300 p-2.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800"
+          />
+          {errors.passingScore && (
+            <p className="mt-2 text-xs text-rose-600">
+              {errors.passingScore.message}
             </p>
           )}
         </div>

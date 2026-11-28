@@ -8,6 +8,7 @@ export const updateSchoolSettingsSchema = z.object({
   showAbsencesInStudentPanel: z.boolean(),
   showReportCardsInStudentPanel: z.boolean(),
   dailyBellCount: z.number().int().min(1).max(10).default(3),
+  passingScore: z.number().int().min(0).max(20), // ⬅️ جدید
 });
 
 // ⬅️ این دو نوع را جداگانه صادر کنید

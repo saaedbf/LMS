@@ -1,4 +1,3 @@
-// actions/schoolSettingsActions.ts
 "use server";
 
 import { prisma } from "@/lib/prisma";
@@ -25,7 +24,6 @@ function error(message: string): ActionError {
 // ۱. دریافت تنظیمات مدرسه (یا ایجاد پیش‌فرض)
 // ==========================================
 export async function getSchoolSettings() {
-  // ⬅️ یک خط جای ۸ خط
   const scope = await getScope(PERMISSIONS.MANAGE_SETTINGS, {
     managerOnly: true,
   });
@@ -46,6 +44,7 @@ export async function getSchoolSettings() {
           showDisciplinaryInStudentPanel: true,
           showAbsencesInStudentPanel: true,
           showReportCardsInStudentPanel: true,
+          passingScore: 10, // ⬅️ جدید
         },
       });
     }
@@ -66,7 +65,6 @@ export async function updateSchoolSettings(input: unknown) {
     return error(parsed.error.issues[0]?.message || "داده نامعتبر");
   }
 
-  // ⬅️ یک خط جای ۸ خط
   const scope = await getScope(PERMISSIONS.MANAGE_SETTINGS, {
     managerOnly: true,
   });
@@ -84,6 +82,7 @@ export async function updateSchoolSettings(input: unknown) {
         showAbsencesInStudentPanel: parsed.data.showAbsencesInStudentPanel,
         showReportCardsInStudentPanel:
           parsed.data.showReportCardsInStudentPanel,
+        passingScore: parsed.data.passingScore, // ⬅️ جدید
         lastEditedByUsername: scope.username,
       },
       create: {
@@ -96,6 +95,7 @@ export async function updateSchoolSettings(input: unknown) {
         showAbsencesInStudentPanel: parsed.data.showAbsencesInStudentPanel,
         showReportCardsInStudentPanel:
           parsed.data.showReportCardsInStudentPanel,
+        passingScore: parsed.data.passingScore, // ⬅️ جدید
         lastEditedByUsername: scope.username,
       },
     });

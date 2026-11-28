@@ -221,6 +221,7 @@ const styles = StyleSheet.create({
 });
 
 function AcademicReportPage({ data }: { data: AcademicReportData }) {
+  const passingScore = data.passingScore ?? 10; // ⬅️ جدید
   const maxScore = 20;
   const chartWidth = 480;
   const chartHeight = 110;
@@ -418,7 +419,12 @@ function AcademicReportPage({ data }: { data: AcademicReportData }) {
                   fontSize: 9,
                   fontWeight: "bold",
                   textAlign: "center",
-                  color: l.score && l.score >= 10 ? "#15803d" : "#be123c",
+                  color:
+                    l.score !== null && l.score !== undefined
+                      ? l.score >= passingScore
+                        ? "#15803d"
+                        : "#be123c"
+                      : "#0f172a",
                 }}
               >
                 {l.score ?? l.descriptiveValue ?? "-"}

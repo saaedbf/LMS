@@ -16,7 +16,12 @@ export type EncouragementListItem = {
   reason: string;
   type: string;
   studentEnrollment: {
-    student: { firstName: string; lastName: string; nationalCode: string };
+    student: {
+      firstName: string;
+      lastName: string;
+      nationalCode: string;
+      phone: string;
+    };
     klass: { title: string };
     paye: { title: string };
   };
@@ -132,6 +137,7 @@ export async function getEncouragement(
               student: true,
               klass: true,
               paye: true,
+              phone: true,
             },
           },
         },

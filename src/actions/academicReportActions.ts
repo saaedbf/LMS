@@ -41,6 +41,7 @@ export type AcademicReportData = {
   classSize: number;
   gradeRank: number;
   gradeSize: number;
+  passingScore: number; // ⬅️ جدید
   top3Class: Array<{ name: string; klass: string; avg: number }>;
   top3Grade: Array<{ name: string; klass: string; avg: number }>;
 };
@@ -49,6 +50,15 @@ function firstQuestionNumber(range: string | null | undefined): number {
   if (!range) return Number.MAX_SAFE_INTEGER;
   const m = range.match(/(\d+)/);
   return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+// ⬇⬇⬇ تابع کمکی برای گرفتن passingScore
+async function getPassingScore(schoolId: number): Promise<number> {
+  const settings = await prisma.schoolSettings.findUnique({
+    where: { schoolId },
+    select: { passingScore: true },
+  });
+  return settings?.passingScore ?? 10;
 }
 
 export async function getAcademicReportData(
@@ -90,6 +100,9 @@ export async function getAcademicReportData(
       }
     }
 
+    // ⬇⬇⬇ گرفتن passingScore از تنظیمات مدرسه
+    const passingScore = await getPassingScore(schoolId);
+
     const allPeriodLessons = await prisma.gradePeriodLesson.findMany({
       where: { gradePeriodId: periodId },
       include: {
@@ -118,7 +131,6 @@ export async function getAcademicReportData(
       };
     }
 
-    // ⬅️ کلید از جدول جدید
     const payeKey = await prisma.gradePeriodPayeKey.findUnique({
       where: {
         gradePeriodId_payeId: {
@@ -130,7 +142,6 @@ export async function getAcademicReportData(
     const answerKey =
       (payeKey?.answerKey as Record<string, number> | null) ?? null;
 
-    // ⬅️ پاسخ از جدول جدید
     const examAnswer = await prisma.studentExamAnswer.findUnique({
       where: {
         studentEnrollmentId_gradePeriodId_payeId: {
@@ -317,6 +328,7 @@ export async function getAcademicReportData(
         classSize: classAverages.length,
         gradeRank: gradeRank > 0 ? gradeRank : 0,
         gradeSize: gradeAverages.length,
+        passingScore, // ⬅️ اضافه شد
         top3Class: classAverages.slice(0, 3).map((e) => ({
           name: `${e.student.firstName} ${e.student.lastName}`,
           klass: enrollment.klass.title,
@@ -353,7 +365,7 @@ export async function getPeriodsForReport() {
 export async function getBulkAcademicReports(
   periodId: string,
   klassId: string,
-  options?: { includeAnswerKey?: boolean }, // ⬅️ اضافه شد
+  options?: { includeAnswerKey?: boolean },
 ): Promise<
   | { status: "ok"; data: AcademicReportData[] }
   | { status: "error"; error: string }
@@ -364,10 +376,12 @@ export async function getBulkAcademicReports(
   }
 
   const { schoolId, academicYearId } = context;
-  const includeAnswerKey = options?.includeAnswerKey !== false; // ⬅️ پیش‌فرض true
+  const includeAnswerKey = options?.includeAnswerKey !== false;
 
   try {
-    // ۱. اطلاعات پایه دوره و کلاس
+    // ⬇⬇⬇ گرفتن passingScore از تنظیمات مدرسه
+    const passingScore = await getPassingScore(schoolId);
+
     const [period, klassInfo] = await Promise.all([
       prisma.gradePeriod.findUnique({ where: { id: periodId } }),
       prisma.klass.findUnique({
@@ -384,7 +398,6 @@ export async function getBulkAcademicReports(
     if (!period || !klassInfo)
       return { status: "error", error: "اطلاعات یافت نشد" };
 
-    // ۲. همه درس‌های این دوره
     const allPeriodLessons = await prisma.gradePeriodLesson.findMany({
       where: { gradePeriodId: periodId },
       include: {
@@ -409,7 +422,6 @@ export async function getBulkAcademicReports(
     if (studentClassLessons.length === 0)
       return { status: "error", error: "درسی یافت نشد" };
 
-    // ⬅️ کلید فقط وقتی includeAnswerKey هست خونده می‌شه
     const payeKey = includeAnswerKey
       ? await prisma.gradePeriodPayeKey.findUnique({
           where: {
@@ -423,13 +435,11 @@ export async function getBulkAcademicReports(
     const answerKey =
       (payeKey?.answerKey as Record<string, number> | null) ?? null;
 
-    // ۳. همه دانش‌آموزان کلاس
     const classEnrollments = await prisma.studentEnrollment.findMany({
       where: { klassId, schoolId, academicYearId },
       include: { student: true },
     });
 
-    // ۴. همه دانش‌آموزان پایه
     const gradeEnrollments = await prisma.studentEnrollment.findMany({
       where: {
         schoolId,
@@ -440,7 +450,6 @@ export async function getBulkAcademicReports(
       include: { student: true, klass: true },
     });
 
-    // ۵. تمام نمرات
     const allGrades = await prisma.grade.findMany({
       where: {
         gradePeriodLessonId: { in: allPeriodLessons.map((l) => l.id) },
@@ -460,7 +469,6 @@ export async function getBulkAcademicReports(
       gradeMap.set(`${g.studentEnrollmentId}_${g.gradePeriodLessonId}`, g);
     }
 
-    // ⬅️ پاسخ‌ها فقط وقتی includeAnswerKey هست خونده می‌شن
     const examAnswers = includeAnswerKey
       ? await prisma.studentExamAnswer.findMany({
           where: {
@@ -480,7 +488,6 @@ export async function getBulkAcademicReports(
       }
     }
 
-    // ۶. تابع محاسبه معدل
     const calcAvg = (enrId: string, enrKlassId: string) => {
       let totalScore = 0;
       let totalUnits = 0;
@@ -497,7 +504,6 @@ export async function getBulkAcademicReports(
       return totalUnits > 0 ? totalScore / totalUnits : 0;
     };
 
-    // ۷. معدل‌ها و رتبه‌ها
     const classAverages = classEnrollments
       .map((e) => ({
         enrollmentId: e.id,
@@ -527,7 +533,6 @@ export async function getBulkAcademicReports(
       avg: Number(e.avg.toFixed(2)),
     }));
 
-    // ۸. ساخت داده‌های کارنامه‌ها
     const reportsData: AcademicReportData[] = classEnrollments.map(
       (enrollment) => {
         const enrollmentId = enrollment.id;
@@ -587,7 +592,6 @@ export async function getBulkAcademicReports(
             wrongCount: isTest ? (studentGrade?.wrongCount ?? null) : null,
             blankCount: isTest ? (studentGrade?.blankCount ?? null) : null,
             percentage,
-            // ⬅️ اگه includeAnswerKey false باشه، null پاس داده می‌شه
             answerKey: includeAnswerKey ? answerKey : null,
             studentAnswers: includeAnswerKey ? studentAnswers : null,
             questionRange: lesson.questionRange ?? null,
@@ -621,6 +625,7 @@ export async function getBulkAcademicReports(
           classSize: classAverages.length,
           gradeRank: gradeRank > 0 ? gradeRank : 0,
           gradeSize: gradeAverages.length,
+          passingScore, // ⬅️ اضافه شد
           top3Class,
           top3Grade,
         };

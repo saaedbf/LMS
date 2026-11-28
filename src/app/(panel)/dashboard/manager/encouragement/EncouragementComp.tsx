@@ -158,6 +158,9 @@ export default function EncouragementComp({
                 <SortableTh field="klass" sortable title="کلاس">
                   <TextSearch field="klass" placeholder="جستجو..." />
                 </SortableTh>
+                <SortableTh field="phone" sortable title="تلفن">
+                  <TextSearch field="klass" placeholder="جستجوی تلفن..." />
+                </SortableTh>
                 <SortableTh field="date" sortable title="تاریخ">
                   <DateSearch field="date" />
                 </SortableTh>
@@ -193,6 +196,7 @@ export default function EncouragementComp({
                         </span>
                       </Td>
                       <Td>{item.studentEnrollment.klass?.title}</Td>
+                      <Td>{item.studentEnrollment.student?.phone}</Td>
                       <Td>{convertGregorianToJalali(new Date(item.date))}</Td>
                       <Td>
                         <span

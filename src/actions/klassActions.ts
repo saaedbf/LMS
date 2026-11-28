@@ -196,7 +196,10 @@ export async function deleteKlass(
     }
 
     const classCourseCount = await prisma.classCourse.count({
-      where: { klassId },
+      where: {
+        klassId,
+        teacherId: { not: null }, // ⬅️ teacherId نباید null باشد
+      },
     });
 
     if (classCourseCount > 0) {

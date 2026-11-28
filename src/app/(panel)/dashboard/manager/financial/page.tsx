@@ -2,8 +2,10 @@ import {
   getFinancialTransactions,
   getFinancialFilterOptions,
 } from "@/actions/financialActions";
+import { getCurrentContext } from "@/actions/authActions"; // ⬅️ جدید
 import { PAGE_SIZE } from "@/lib/schemas/env";
 import { Props } from "@/types/myTypes";
+import { redirect } from "next/navigation"; // ⬅️ جدید
 import FinancialComp from "./FinancialComp";
 
 export default async function FinancialPage({ searchParams }: Props) {
@@ -14,6 +16,12 @@ export default async function FinancialPage({ searchParams }: Props) {
   const sortOrder = (params.sortOrder as "asc" | "desc") || "desc";
   const searchField = params.searchField;
   const searchValue = params.searchValue;
+
+  // ⬇⬇ گرفتن context
+  const context = await getCurrentContext();
+  if (!context?.schoolId || !context.academicYearId) {
+    redirect("/select-context");
+  }
 
   const [data, filterOptions] = await Promise.all([
     getFinancialTransactions(page, PAGE_SIZE, {
@@ -32,6 +40,7 @@ export default async function FinancialPage({ searchParams }: Props) {
       pageSize={PAGE_SIZE}
       payes={filterOptions.payes || []}
       klasses={filterOptions.klasses || []}
+      academicYearId={context.academicYearId} // ⬅️ حالا تعریف شده
     />
   );
 }

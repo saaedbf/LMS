@@ -24,7 +24,7 @@ const ABSENCE_ROUTE = "/dashboard/manager/absence";
 
 export type AbsenceListItem = StudentAbsence & {
   studentEnrollment: {
-    student: { id: string; firstName: string; lastName: string };
+    student: { id: string; firstName: string; lastName: string; phone: string };
     paye: { id: number; title: string } | null;
     klass: { id: string; title: string } | null;
   };
@@ -139,7 +139,12 @@ export async function getAbsences(
           studentEnrollment: {
             include: {
               student: {
-                select: { id: true, firstName: true, lastName: true },
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  phone: true,
+                },
               },
               paye: { select: { id: true, title: true } },
               klass: { select: { id: true, title: true } },

@@ -573,6 +573,7 @@ model SchoolSettings {
   // فیلدهای سیستمی
   // ==========================================
   lastEditedByUsername String?
+   passingScore                    Int      @default(10) // ⬅️ جدید
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 

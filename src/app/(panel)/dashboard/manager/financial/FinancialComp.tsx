@@ -26,7 +26,15 @@ import FinancialEditForm from "./FinancialEditForm";
 import FinancialDeleteBtn from "./FinancialDeleteBtn";
 import { DEBT_TYPE_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/financialLabels";
 import FinancialStatusModal from "./FinancialStatusModal";
-
+import dynamic from "next/dynamic";
+const FinancePdfButton = dynamic(
+  () => import("@/components/FinancePdfButton"),
+  { ssr: false, loading: () => <span className="text-xs">...</span> },
+);
+const FinanceExcelButton = dynamic(
+  () => import("@/components/FinanceExcelButton"),
+  { ssr: false, loading: () => <span className="text-xs">...</span> },
+);
 type FinancialItem = {
   id: string;
   type: "DEBT" | "PAYMENT";
@@ -49,6 +57,9 @@ type Props = {
   pageSize: number;
   payes: { id: number; title: string }[];
   klasses: { id: string; title: string; payeId: number }[];
+  academicYearId: number;
+  payeId?: number;
+  klassId?: string;
 };
 
 export default function FinancialComp({
@@ -57,6 +68,9 @@ export default function FinancialComp({
   pageSize,
   payes,
   klasses,
+  academicYearId,
+  payeId,
+  klassId,
 }: Props) {
   const [openDebt, setOpenDebt] = useState(false);
   const [openPayment, setOpenPayment] = useState(false);
@@ -65,12 +79,24 @@ export default function FinancialComp({
   return (
     <div className="p-2">
       <TitlePage>مدیریت مالی</TitlePage>
-      <BackButton
-        href="/dashboard/manager"
-        label="بازگشت به پنل مدیریت"
-        className="mb-3"
-      />
 
+      <div className="flex flex-wrap gap-2">
+        <BackButton
+          href="/dashboard/manager"
+          label="بازگشت به پنل مدیریت"
+          className="mb-3"
+        />
+        <FinancePdfButton
+          academicYearId={academicYearId}
+          payeId={payeId}
+          klassId={klassId}
+        />
+        <FinanceExcelButton
+          academicYearId={academicYearId}
+          payeId={payeId}
+          klassId={klassId}
+        />
+      </div>
       <div className="container mx-auto px-4 py-2">
         <DataTableLayout
           totalCount={totalCount}

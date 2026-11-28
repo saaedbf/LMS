@@ -585,3 +585,134 @@ export async function getStudentFinancialSummary(
     return { status: "error", error: "خطا در دریافت وضعیت مالی" };
   }
 }
+
+export type FinanceRow = {
+  nationalCode: string;
+  fullName: string;
+  payeTitle: string;
+  klassTitle: string;
+  type: "DEBTOR" | "CREDITOR";
+  amount: number;
+  description: string;
+};
+
+export type FinanceRowExport = {
+  nationalCode: string;
+  fullName: string;
+  payeTitle: string;
+  klassTitle: string;
+  type: "DEBTOR" | "CREDITOR"; // DEBT → DEBTOR، PAYMENT → CREDITOR
+  amount: number;
+  description: string;
+  date: string; // شمسی
+  debtType: string | null;
+  paymentMethod: string | null;
+};
+
+const DEBT_TYPE_FA: Record<string, string> = {
+  TUITION: "شهریه",
+  SCHOOL_HELP: "کمک به مدرسه",
+  KLASS_TAGHVIATY: "کلاس تقویتی",
+  KLASS_ADVANVE: "کلاس پیشرفته",
+  BOOK: "کتاب",
+  INSURANCE: "بیمه",
+  BOOK_INSURANCE: "کتاب و بیمه",
+  TRIP: "اردو و بازدید",
+  SCHOOL_SERVICE: "سرویس مدرسه",
+  OTHER: "سایر",
+};
+
+const PAYMENT_METHOD_FA: Record<string, string> = {
+  POS: "کارتخوان",
+  CARD_TO_CARD: "کارت به کارت",
+  TRANSFER: "انتقال به حساب",
+  CASH: "نقدی",
+  CHECK: "چک",
+  OTHER: "سایر",
+};
+
+export async function getFinanceData(params: {
+  academicYearId?: number;
+  payeId?: number;
+  klassId?: string;
+}): Promise<
+  | {
+      status: "success";
+      data: FinanceRowExport[];
+      meta: { schoolTitle: string; academicYearTitle: string };
+    }
+  | { status: "error"; error: string }
+> {
+  const scope = await getScope(PERMISSIONS.MANAGE_FINANCIAL);
+  if (isScopeError(scope)) return { status: "error", error: scope.error };
+
+  const { schoolId, academicYearId } = scope;
+
+  try {
+    const targetYearId = params.academicYearId ?? academicYearId;
+
+    // ⬇⬇ کوئری روی FinancialTransaction (مدل واقعی)
+    const transactions = await prisma.financialTransaction.findMany({
+      where: {
+        studentEnrollment: {
+          schoolId,
+          academicYearId: targetYearId,
+          ...(params.klassId ? { klassId: params.klassId } : {}),
+          ...(params.payeId ? { payeId: params.payeId } : {}),
+        },
+      },
+      include: {
+        studentEnrollment: {
+          include: {
+            student: {
+              select: {
+                nationalCode: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+            paye: { select: { title: true } },
+            klass: { select: { title: true } },
+          },
+        },
+      },
+      orderBy: { date: "desc" },
+    });
+
+    const [school, academicYear] = await Promise.all([
+      prisma.school.findUnique({
+        where: { id: schoolId },
+        select: { title: true },
+      }),
+      prisma.academicYear.findUnique({
+        where: { id: targetYearId },
+        select: { title: true },
+      }),
+    ]);
+
+    return {
+      status: "success",
+      data: transactions.map((t) => ({
+        nationalCode: t.studentEnrollment.student.nationalCode,
+        fullName: `${t.studentEnrollment.student.firstName} ${t.studentEnrollment.student.lastName}`,
+        payeTitle: t.studentEnrollment.paye.title,
+        klassTitle: t.studentEnrollment.klass.title,
+        type: t.type === "DEBT" ? "DEBTOR" : "CREDITOR",
+        amount: Number(t.amount), // BigInt → number
+        description: t.description ?? "-",
+        date: t.date.toLocaleDateString("fa-IR"),
+        debtType: t.debtType ? (DEBT_TYPE_FA[t.debtType] ?? t.debtType) : null,
+        paymentMethod: t.paymentMethod
+          ? (PAYMENT_METHOD_FA[t.paymentMethod] ?? t.paymentMethod)
+          : null,
+      })),
+      meta: {
+        schoolTitle: school?.title ?? "-",
+        academicYearTitle: academicYear?.title ?? "-",
+      },
+    };
+  } catch (err) {
+    console.error("getFinanceData error:", err);
+    return { status: "error", error: "خطا در دریافت داده مالی" };
+  }
+}
