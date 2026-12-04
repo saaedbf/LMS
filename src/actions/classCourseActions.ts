@@ -403,3 +403,53 @@ export async function getSchoolTeachers() {
     return error("خطا در دریافت معلمان");
   }
 }
+
+export async function getAllClassCoursesForExport() {
+  const scope = await getScope(PERMISSIONS.MANAGE_CLASSES);
+  if (isScopeError(scope)) return [];
+
+  const { schoolId, academicYearId } = scope;
+
+  const classCourses = await prisma.classCourse.findMany({
+    where: { klass: { schoolId, academicYearId } },
+    include: {
+      klass: {
+        include: {
+          paye: { select: { title: true } },
+          reshtehTahsili: { select: { title: true } },
+        },
+      },
+      darsPayeReshteh: {
+        include: {
+          reshtehTadris: { select: { title: true } },
+        },
+      },
+      teacher: {
+        select: {
+          firstName: true,
+          lastName: true,
+          nationalCode: true,
+        },
+      },
+      schedules: { select: { id: true } },
+    },
+    orderBy: [
+      { klass: { payeId: "asc" } },
+      { klass: { title: "asc" } },
+      { darsPayeReshteh: { reshtehTadris: { title: "asc" } } },
+    ],
+  });
+
+  return classCourses.map((cc) => ({
+    payeTitle: cc.klass.paye.title,
+    klassTitle: cc.klass.title,
+    reshtehTahsiliTitle: cc.klass.reshtehTahsili.title,
+    lessonTitle: cc.darsPayeReshteh.reshtehTadris.title,
+    units: cc.darsPayeReshteh.units,
+    teacherName: cc.teacher
+      ? `${cc.teacher.firstName} ${cc.teacher.lastName}`
+      : null,
+    teacherNationalCode: cc.teacher?.nationalCode ?? null,
+    hasSchedule: cc.schedules.length > 0,
+  }));
+}

@@ -18,7 +18,10 @@ import TeacherSelectModal from "./TeacherSelectModal";
 import BackButton from "@/components/widgets/Elements/BackButton";
 import ScheduleModal from "./ScheduleModal";
 import ViewClassScheduleModal from "./ViewClassScheduleModal";
-
+import { FileSpreadsheet } from "lucide-react";
+import { exportToExcel } from "@/lib/utils/exportExcel";
+import { getAllClassCoursesForExport } from "@/actions/classCourseActions";
+import { toast } from "react-toastify";
 type Teacher = {
   id: string;
   firstName: string;
@@ -70,15 +73,76 @@ export default function ClassCourseComp({
   const handleTeacherChange = (itemId: string, teacher: Teacher | null) => {
     setLocalChanges((prev) => ({ ...prev, [itemId]: teacher }));
   };
+  const [exporting, setExporting] = useState(false);
 
+  // ⬇⬇ خروجی اکسل — همه ردیف‌ها (نه فقط صفحه فعلی)
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const all = await getAllClassCoursesForExport();
+
+      if (!all || all.length === 0) {
+        toast.warn("داده‌ای برای خروجی وجود ندارد");
+        return;
+      }
+
+      const data = all.map((item, idx) => ({
+        rowNo: idx + 1,
+        payeTitle: item.payeTitle,
+        klassTitle: item.klassTitle,
+        reshtehTahsiliTitle: item.reshtehTahsiliTitle,
+        lessonTitle: item.lessonTitle,
+        units: item.units,
+        teacherName: item.teacherName ?? "انتخاب نشده",
+        teacherNationalCode: item.teacherNationalCode ?? "-",
+        hasSchedule: item.hasSchedule ? "دارد" : "ندارد",
+      }));
+
+      exportToExcel({
+        data,
+        fileName: `class-courses-${new Date().toISOString().slice(0, 10)}.xlsx`,
+        sheetName: "تخصیص دروس",
+        columns: [
+          { key: "rowNo", title: "#", width: 6 },
+          { key: "payeTitle", title: "پایه", width: 12 },
+          { key: "klassTitle", title: "کلاس", width: 18 },
+          { key: "reshtehTahsiliTitle", title: "رشته", width: 20 },
+          { key: "lessonTitle", title: "درس", width: 20 },
+          { key: "units", title: "واحد", width: 8 },
+          { key: "teacherName", title: "معلم", width: 25 },
+          { key: "teacherNationalCode", title: "کد ملی معلم", width: 15 },
+          { key: "hasSchedule", title: "برنامه هفتگی", width: 12 },
+        ],
+      });
+
+      toast.success(`${all.length} رکورد خروجی گرفته شد`);
+    } catch (e) {
+      console.error(e);
+      toast.error("خطا در ساخت اکسل");
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <div className="p-2">
       <TitlePage>تخصیص معلم به دروس کلاس‌ها</TitlePage>
-      <BackButton
-        href="/dashboard/manager"
-        label="بازگشت به پنل مدیریت"
-        className="mb-3"
-      />
+      <div className="flex gap-2">
+        <BackButton
+          href="/dashboard/manager"
+          label="بازگشت به پنل مدیریت"
+          className="mb-3"
+        />
+        <div className="">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 transition hover:bg-emerald-100"
+          >
+            <FileSpreadsheet size={16} />
+            خروجی اکسل
+          </button>
+        </div>
+      </div>
       <div className="container mx-auto px-4 py-2">
         <DataTableLayout totalCount={totalCount} pageSize={pageSize}>
           <Table>
