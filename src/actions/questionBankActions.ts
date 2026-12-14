@@ -1,0 +1,734 @@
+"use server";
+
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth-server";
+import { getScope } from "@/lib/auth-helpers";
+import { isScopeError } from "@/lib/auth-helpers-utils";
+import { PERMISSIONS } from "@/lib/permissions";
+import { revalidatePath } from "next/cache";
+import type { Prisma, OnlineQuestionType, QuestionDifficulty } from "@prisma/client";
+import { parseMontaHtml } from "@/lib/questionBank/montaParser";
+
+type ActionSuccess<T> = { status: "success"; data: T };
+type ActionError = { status: "error"; error: string };
+
+function success<T>(data: T): ActionSuccess<T> {
+  return { status: "success", data };
+}
+
+function error(message: string): ActionError {
+  return { status: "error", error: message };
+}
+
+const QUESTION_BANK_ROUTE = "/dashboard/master/question-bank";
+
+async function requireMaster() {
+  const user = await getCurrentUser();
+  const systemRole = (user as any)?.systemRole;
+  if (!user || systemRole !== "MASTER") return null;
+  return {
+    user,
+    username:
+      (user as any)?.username || user.email || user.name || user.id || "master",
+  };
+}
+
+function cleanText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function cleanNullable(value: unknown) {
+  const v = cleanText(value);
+  return v.length > 0 ? v : null;
+}
+
+function normalizeDifficulty(
+  value: unknown,
+  fallback: QuestionDifficulty = "MEDIUM",
+): QuestionDifficulty {
+  const v = String(value ?? "").toUpperCase();
+  if (v === "EASY" || v === "MEDIUM" || v === "HARD") {
+    return v as QuestionDifficulty;
+  }
+  if (v.includes("آسان") || v.includes("EASY")) return "EASY";
+  if (v.includes("سخت") || v.includes("HARD") || v.includes("دشوار")) {
+    return "HARD";
+  }
+  return fallback;
+}
+
+function normalizeType(
+  value: unknown,
+  fallback: OnlineQuestionType = "MULTIPLE_CHOICE",
+): OnlineQuestionType {
+  const v = String(value ?? "").toUpperCase();
+  if (
+    v === "MULTIPLE_CHOICE" ||
+    v === "FILL_BLANK" ||
+    v === "DESCRIPTIVE" ||
+    v === "PHOTO"
+  ) {
+    return v as OnlineQuestionType;
+  }
+  return fallback;
+}
+
+type ValidatedQuestion = {
+  darsPayeReshtehId: string;
+  payeId: number;
+  chapter: string | null;
+  subtitle: string | null;
+  type: OnlineQuestionType;
+  text: string;
+  options: string[] | null;
+  correctOption: number | null;
+  difficulty: QuestionDifficulty;
+  imageData: string | null;
+};
+
+function validateQuestion(
+  input: {
+    darsPayeReshtehId?: unknown;
+    payeId?: unknown;
+    chapter?: unknown;
+    subtitle?: unknown;
+    type?: unknown;
+    text?: unknown;
+    options?: unknown;
+    correctOption?: unknown;
+    difficulty?: unknown;
+    imageData?: unknown;
+  },
+  options?: { allowMissingCorrect?: boolean },
+): ValidatedQuestion {
+  const darsPayeReshtehId = cleanText(input.darsPayeReshtehId);
+  if (!darsPayeReshtehId) throw new Error("درس سوال مشخص نشده است");
+
+  const text = cleanText(input.text);
+  if (!text) throw new Error("متن سوال نمی‌تواند خالی باشد");
+
+  const type = normalizeType(input.type);
+  const difficulty = normalizeDifficulty(input.difficulty);
+  const imageData = cleanNullable(input.imageData);
+  if (imageData && imageData.length > 1_500_000) {
+    throw new Error("حجم تصویر سوال بیش از حد مجاز است");
+  }
+  if (imageData && !/^data:image\//i.test(imageData)) {
+    throw new Error("تصویر سوال باید به صورت Data URL باشد");
+  }
+
+  let optionsList: string[] | null = null;
+  let correctOption: number | null = null;
+
+  if (type === "MULTIPLE_CHOICE") {
+    const raw = Array.isArray(input.options) ? input.options : [];
+    const cleaned = raw
+      .map((o) => cleanText(o))
+      .filter((o) => o.length > 0);
+    if (cleaned.length < 2) {
+      throw new Error("سوال چندگزینه‌ای باید حداقل دو گزینه داشته باشد");
+    }
+    optionsList = cleaned;
+
+    const idx =
+      input.correctOption === null || input.correctOption === undefined
+        ? NaN
+        : Number(input.correctOption);
+
+    if (!Number.isInteger(idx) || idx < 0 || idx >= cleaned.length) {
+      if (!options?.allowMissingCorrect) {
+        throw new Error("گزینه صحیح سوال چندگزینه‌ای مشخص نشده است");
+      }
+      correctOption = null;
+    } else {
+      correctOption = idx;
+    }
+  }
+
+  return {
+    darsPayeReshtehId,
+    payeId: Number(input.payeId) || 0,
+    chapter: cleanNullable(input.chapter),
+    subtitle: cleanNullable(input.subtitle),
+    type,
+    text,
+    options: optionsList,
+    correctOption,
+    difficulty,
+    imageData,
+  };
+}
+
+async function resolveLesson(darsPayeReshtehId: string) {
+  const lesson = await prisma.darsPayeReshteh.findUnique({
+    where: { id: darsPayeReshtehId },
+    select: {
+      id: true,
+      payeId: true,
+      reshtehTahsiliId: true,
+      reshtehTadris: { select: { title: true } },
+      paye: { select: { title: true } },
+      reshtehTahsili: { select: { title: true } },
+    },
+  });
+  return lesson;
+}
+
+// ==========================================
+// دریافت اطلاعات پایه و لیست سوالات
+// ==========================================
+
+export async function getQuestionBankMeta() {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+
+  try {
+    const [payes, lessons] = await Promise.all([
+      prisma.paye.findMany({
+        orderBy: { id: "asc" },
+        select: { id: true, title: true },
+      }),
+      prisma.darsPayeReshteh.findMany({
+        include: {
+          reshtehTadris: { select: { id: true, title: true } },
+          paye: { select: { id: true, title: true } },
+          reshtehTahsili: { select: { id: true, title: true } },
+        },
+        orderBy: [{ payeId: "asc" }, { reshtehTadris: { title: "asc" } }],
+      }),
+    ]);
+
+    return success({
+      payes,
+      lessons: lessons.map((lesson) => ({
+        id: lesson.id,
+        title: lesson.reshtehTadris.title,
+        payeId: lesson.payeId,
+        payeTitle: lesson.paye.title,
+        reshtehTahsiliId: lesson.reshtehTahsiliId,
+        reshtehTitle: lesson.reshtehTahsili.title,
+      })),
+    });
+  } catch (err) {
+    console.error("getQuestionBankMeta error:", err);
+    return error("خطا در دریافت اطلاعات پایه بانک سوال");
+  }
+}
+
+export type QuestionBankFilters = {
+  darsPayeReshtehId?: string | null;
+  payeId?: number | null;
+  chapter?: string | null;
+  difficulty?: string | null;
+  type?: string | null;
+  search?: string | null;
+  page?: number;
+  pageSize?: number;
+};
+
+export async function listQuestionBankItems(filters: QuestionBankFilters = {}) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+
+  try {
+    const page = Math.max(1, Number(filters.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(filters.pageSize) || 20));
+
+    const where: Prisma.QuestionBankItemWhereInput = { isActive: true };
+
+    if (filters.darsPayeReshtehId) {
+      where.darsPayeReshtehId = filters.darsPayeReshtehId;
+    } else if (filters.payeId) {
+      where.payeId = Number(filters.payeId);
+    }
+    if (filters.chapter) where.chapter = filters.chapter;
+    if (filters.difficulty) {
+      where.difficulty = normalizeDifficulty(filters.difficulty);
+    }
+    if (filters.type) where.type = normalizeType(filters.type);
+    if (filters.search) {
+      const q = filters.search.trim();
+      if (q) {
+        where.OR = [
+          { text: { contains: q, mode: "insensitive" } },
+          { subtitle: { contains: q, mode: "insensitive" } },
+          { chapter: { contains: q, mode: "insensitive" } },
+        ];
+      }
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.questionBankItem.findMany({
+        where,
+        include: {
+          paye: { select: { title: true } },
+          darsPayeReshteh: {
+            include: {
+              reshtehTadris: { select: { title: true } },
+              reshtehTahsili: { select: { title: true } },
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      prisma.questionBankItem.count({ where }),
+    ]);
+
+    let chapters: string[] = [];
+    if (filters.darsPayeReshtehId) {
+      const distinct = await prisma.questionBankItem.findMany({
+        where: {
+          isActive: true,
+          darsPayeReshtehId: filters.darsPayeReshtehId,
+          chapter: { not: null },
+        },
+        distinct: ["chapter"],
+        select: { chapter: true },
+        orderBy: { chapter: "asc" },
+      });
+      chapters = distinct
+        .map((row) => row.chapter)
+        .filter((c): c is string => !!c && c.trim().length > 0);
+    }
+
+    return success({
+      items: items.map((item) => ({
+        id: item.id,
+        text: item.text,
+        options: Array.isArray(item.options) ? (item.options as string[]) : [],
+        correctOption: item.correctOption,
+        difficulty: item.difficulty,
+        type: item.type,
+        chapter: item.chapter,
+        subtitle: item.subtitle,
+        imageData: item.imageData,
+        source: item.source,
+        createdAt: item.createdAt.toISOString(),
+        lessonId: item.darsPayeReshtehId,
+        lessonTitle: item.darsPayeReshteh.reshtehTadris.title,
+        payeTitle: item.paye.title,
+        reshtehTitle: item.darsPayeReshteh.reshtehTahsili.title,
+      })),
+      total,
+      page,
+      pageSize,
+      chapters,
+    });
+  } catch (err) {
+    console.error("listQuestionBankItems error:", err);
+    return error("خطا در دریافت سوالات بانک");
+  }
+}
+
+/**
+ * دریافت سوالات بانک برای انتخاب در طراحی آزمون (مدیر/معلم طراح)
+ */
+export async function getQuestionBankForExamDesign(
+  darsPayeReshtehId: string,
+  filters: {
+    chapter?: string | null;
+    difficulty?: string | null;
+    search?: string | null;
+  } = {},
+) {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+  if (!darsPayeReshtehId) return error("درس مشخص نشده است");
+
+  try {
+    const lesson = await resolveLesson(darsPayeReshtehId);
+    if (!lesson) return error("درس انتخابی یافت نشد");
+
+    const where: Prisma.QuestionBankItemWhereInput = {
+      isActive: true,
+      darsPayeReshtehId,
+    };
+    if (filters.chapter) where.chapter = filters.chapter;
+    if (filters.difficulty) {
+      where.difficulty = normalizeDifficulty(filters.difficulty);
+    }
+    if (filters.search && filters.search.trim()) {
+      where.OR = [
+        { text: { contains: filters.search.trim(), mode: "insensitive" } },
+        {
+          subtitle: { contains: filters.search.trim(), mode: "insensitive" },
+        },
+      ];
+    }
+
+    const [items, chapterRows] = await Promise.all([
+      prisma.questionBankItem.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }],
+        take: 300,
+      }),
+      prisma.questionBankItem.findMany({
+        where: {
+          isActive: true,
+          darsPayeReshtehId,
+          chapter: { not: null },
+        },
+        distinct: ["chapter"],
+        select: { chapter: true },
+        orderBy: { chapter: "asc" },
+      }),
+    ]);
+
+    return success({
+      lesson: {
+        id: lesson.id,
+        title: lesson.reshtehTadris.title,
+        payeTitle: lesson.paye.title,
+        reshtehTitle: lesson.reshtehTahsili.title,
+      },
+      chapters: chapterRows
+        .map((row) => row.chapter)
+        .filter((c): c is string => !!c && c.trim().length > 0),
+      items: items.map((item) => ({
+        id: item.id,
+        text: item.text,
+        options: Array.isArray(item.options) ? (item.options as string[]) : [],
+        correctOption: item.correctOption,
+        difficulty: item.difficulty,
+        type: item.type,
+        chapter: item.chapter,
+        subtitle: item.subtitle,
+        imageData: item.imageData,
+      })),
+    });
+  } catch (err) {
+    console.error("getQuestionBankForExamDesign error:", err);
+    return error("خطا در دریافت سوالات بانک");
+  }
+}
+
+// ==========================================
+// ثبت، ویرایش و حذف دستی
+// ==========================================
+
+export type QuestionBankInput = {
+  darsPayeReshtehId: string;
+  chapter?: string | null;
+  subtitle?: string | null;
+  type?: OnlineQuestionType;
+  text: string;
+  options?: string[];
+  correctOption?: number | null;
+  difficulty?: QuestionDifficulty;
+  imageData?: string | null;
+};
+
+export async function createQuestionBankItem(input: QuestionBankInput) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+
+  try {
+    const validated = validateQuestion(input);
+    const lesson = await resolveLesson(validated.darsPayeReshtehId);
+    if (!lesson) return error("درس انتخابی یافت نشد");
+
+    const created = await prisma.questionBankItem.create({
+      data: {
+        darsPayeReshtehId: validated.darsPayeReshtehId,
+        payeId: lesson.payeId,
+        chapter: validated.chapter,
+        subtitle: validated.subtitle,
+        type: validated.type,
+        text: validated.text,
+        options: validated.options ?? undefined,
+        correctOption: validated.correctOption,
+        difficulty: validated.difficulty,
+        imageData: validated.imageData,
+        source: "manual",
+        createdByUsername: master.username,
+      },
+    });
+
+    revalidatePath(QUESTION_BANK_ROUTE);
+    return success({ id: created.id });
+  } catch (err: any) {
+    console.error("createQuestionBankItem error:", err);
+    return error(err?.message || "خطا در ثبت سوال");
+  }
+}
+
+export async function updateQuestionBankItem(
+  id: string,
+  input: QuestionBankInput,
+) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+  if (!id) return error("شناسه سوال مشخص نشده است");
+
+  try {
+    const existing = await prisma.questionBankItem.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) return error("سوال یافت نشد");
+
+    const validated = validateQuestion(input, { allowMissingCorrect: true });
+    const lesson = await resolveLesson(validated.darsPayeReshtehId);
+    if (!lesson) return error("درس انتخابی یافت نشد");
+
+    await prisma.questionBankItem.update({
+      where: { id },
+      data: {
+        darsPayeReshtehId: validated.darsPayeReshtehId,
+        payeId: lesson.payeId,
+        chapter: validated.chapter,
+        subtitle: validated.subtitle,
+        type: validated.type,
+        text: validated.text,
+        options: validated.options ?? undefined,
+        correctOption: validated.correctOption,
+        difficulty: validated.difficulty,
+        imageData: validated.imageData,
+      },
+    });
+
+    revalidatePath(QUESTION_BANK_ROUTE);
+    return success({ id });
+  } catch (err: any) {
+    console.error("updateQuestionBankItem error:", err);
+    return error(err?.message || "خطا در ویرایش سوال");
+  }
+}
+
+export async function deleteQuestionBankItem(id: string) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+  if (!id) return error("شناسه سوال مشخص نشده است");
+
+  try {
+    await prisma.questionBankItem.update({
+      where: { id },
+      data: { isActive: false },
+    });
+    revalidatePath(QUESTION_BANK_ROUTE);
+    return success({ id });
+  } catch (err) {
+    console.error("deleteQuestionBankItem error:", err);
+    return error("خطا در حذف سوال");
+  }
+}
+
+// ==========================================
+// ورود گروهی از فایل HTML مونتا
+// ==========================================
+
+export async function importQuestionBankFromHtml(input: {
+  html: string;
+  darsPayeReshtehId: string;
+  chapter?: string | null;
+  subtitle?: string | null;
+}) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+
+  const html = typeof input.html === "string" ? input.html : "";
+  if (!html.trim()) return error("محتوای فایل خالی است");
+  if (html.length > 12_000_000) {
+    return error("حجم فایل HTML بیش از حد مجاز است (حداکثر ۱۲ مگابایت)");
+  }
+
+  try {
+    const lesson = await resolveLesson(input.darsPayeReshtehId);
+    if (!lesson) return error("درس انتخابی یافت نشد");
+
+    const parsed = parseMontaHtml(html);
+    if (parsed.questions.length === 0) {
+      return error(
+        parsed.warnings[0] ||
+          "هیچ سوالی در فایل پیدا نشد. فایل باید خروجی ذخیره‌شده صفحه بانک سوال مونتا باشد.",
+      );
+    }
+
+    const overrideChapter = cleanNullable(input.chapter);
+    const overrideSubtitle = cleanNullable(input.subtitle);
+
+    let created = 0;
+    let updated = 0;
+
+    for (const q of parsed.questions) {
+      const sourceRef = `${input.darsPayeReshtehId}:${q.sourceRef}`;
+      const data = {
+        darsPayeReshtehId: input.darsPayeReshtehId,
+        payeId: lesson.payeId,
+        chapter: overrideChapter ?? q.chapter ?? parsed.detectedChapter,
+        subtitle:
+          overrideSubtitle ?? q.subtitle ?? parsed.detectedSubtitle,
+        type: "MULTIPLE_CHOICE" as OnlineQuestionType,
+        text: q.text,
+        options: q.options,
+        correctOption: q.correctOption,
+        difficulty: q.difficulty,
+        imageData: q.imageData,
+        source: "monta",
+        sourceRef,
+        createdByUsername: master.username,
+      };
+
+      const existing = await prisma.questionBankItem.findUnique({
+        where: {
+          source_sourceRef: { source: "monta", sourceRef },
+        },
+        select: { id: true },
+      });
+
+      if (existing) {
+        await prisma.questionBankItem.update({
+          where: { id: existing.id },
+          data: { ...data, isActive: true },
+        });
+        updated += 1;
+      } else {
+        await prisma.questionBankItem.create({ data });
+        created += 1;
+      }
+    }
+
+    revalidatePath(QUESTION_BANK_ROUTE);
+    return success({
+      created,
+      updated,
+      total: parsed.questions.length,
+      warnings: parsed.warnings,
+      detected: {
+        lessonTitle: parsed.detectedLessonTitle,
+        chapter: parsed.detectedChapter,
+        subtitle: parsed.detectedSubtitle,
+      },
+    });
+  } catch (err: any) {
+    console.error("importQuestionBankFromHtml error:", err);
+    return error(err?.message || "خطا در ورود گروهی سوالات");
+  }
+}
+
+// ==========================================
+// ورود گروهی از اکسل/CSV (ردیف‌های آماده‌شده در کلاینت)
+// ==========================================
+
+export type QuestionBankBulkRow = {
+  text: string;
+  chapter?: string | null;
+  subtitle?: string | null;
+  type?: string | null;
+  options: string[];
+  correctOption?: number | null;
+  difficulty?: string | null;
+  imageData?: string | null;
+  sourceRef?: string | null;
+};
+
+export async function bulkCreateQuestionBankItems(input: {
+  darsPayeReshtehId: string;
+  rows: QuestionBankBulkRow[];
+  source?: string;
+}) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+
+  if (!Array.isArray(input.rows) || input.rows.length === 0) {
+    return error("هیچ ردیفی برای ثبت وجود ندارد");
+  }
+  if (input.rows.length > 500) {
+    return error("در هر بار حداکثر ۵۰۰ سوال قابل ثبت است");
+  }
+
+  try {
+    const lesson = await resolveLesson(input.darsPayeReshtehId);
+    if (!lesson) return error("درس انتخابی یافت نشد");
+
+    let created = 0;
+    const warnings: string[] = [];
+
+    for (let i = 0; i < input.rows.length; i++) {
+      const row = input.rows[i];
+      try {
+        const validated = validateQuestion(
+          {
+            darsPayeReshtehId: input.darsPayeReshtehId,
+            chapter: row.chapter,
+            subtitle: row.subtitle,
+            type: row.type,
+            text: row.text,
+            options: row.options,
+            correctOption: row.correctOption,
+            difficulty: row.difficulty,
+            imageData: row.imageData,
+          },
+          { allowMissingCorrect: true },
+        );
+
+        const source = input.source === "monta" ? "monta" : "excel";
+        const sourceRef = cleanNullable(row.sourceRef);
+
+        if (sourceRef) {
+          await prisma.questionBankItem.upsert({
+            where: {
+              source_sourceRef: { source, sourceRef },
+            },
+            update: {
+              darsPayeReshtehId: validated.darsPayeReshtehId,
+              payeId: lesson.payeId,
+              chapter: validated.chapter,
+              subtitle: validated.subtitle,
+              type: validated.type,
+              text: validated.text,
+              options: validated.options ?? undefined,
+              correctOption: validated.correctOption,
+              difficulty: validated.difficulty,
+              imageData: validated.imageData,
+              isActive: true,
+            },
+            create: {
+              darsPayeReshtehId: validated.darsPayeReshtehId,
+              payeId: lesson.payeId,
+              chapter: validated.chapter,
+              subtitle: validated.subtitle,
+              type: validated.type,
+              text: validated.text,
+              options: validated.options ?? undefined,
+              correctOption: validated.correctOption,
+              difficulty: validated.difficulty,
+              imageData: validated.imageData,
+              source,
+              sourceRef,
+              createdByUsername: master.username,
+            },
+          });
+        } else {
+          await prisma.questionBankItem.create({
+            data: {
+              darsPayeReshtehId: validated.darsPayeReshtehId,
+              payeId: lesson.payeId,
+              chapter: validated.chapter,
+              subtitle: validated.subtitle,
+              type: validated.type,
+              text: validated.text,
+              options: validated.options ?? undefined,
+              correctOption: validated.correctOption,
+              difficulty: validated.difficulty,
+              imageData: validated.imageData,
+              source,
+              createdByUsername: master.username,
+            },
+          });
+        }
+        created += 1;
+      } catch (err: any) {
+        warnings.push(`ردیف ${i + 2}: ${err?.message || "نامعتبر"}`);
+      }
+    }
+
+    revalidatePath(QUESTION_BANK_ROUTE);
+    return success({ created, warnings, total: input.rows.length });
+  } catch (err: any) {
+    console.error("bulkCreateQuestionBankItems error:", err);
+    return error(err?.message || "خطا در ثبت گروهی سوالات");
+  }
+}

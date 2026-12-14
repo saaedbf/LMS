@@ -22,7 +22,7 @@ export default function SelectSchoolButton({
       try {
         // ⬅️ setActiveContext انتظار یک عدد (Int) را دارد
         await setActiveContext(Number(assignmentId));
-        router.push(`/teacher/${schoolId}/periods`);
+        router.push(`/teacher/${schoolId}`);
       } catch (error) {
         toast.error("خطا در انتخاب مدرسه");
       }

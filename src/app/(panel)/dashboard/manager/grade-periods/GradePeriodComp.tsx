@@ -14,6 +14,7 @@ import {
   FileQuestion,
   Eye,
   EyeOff,
+  ClipboardList,
 } from "lucide-react";
 
 import CreateBtn from "@/components/widgets/Elements/CreateBtn";
@@ -66,6 +67,8 @@ type GradePeriodItem = {
   // ⬅️ این دو فیلد اضافه شوند
   examType: "NORMAL" | "TEST";
   hasNegativeScore: boolean;
+  hasOnlineExam: boolean;
+  onlineExamMode: "COLLECTIVE" | "SEPARATE";
   klassPeriods: {
     klass: {
       id: string;
@@ -366,6 +369,8 @@ export default function GradePeriodComp({
                                 isVisible: item.isVisible, // ⬅️ این خط را اضافه کنید
                                 examType: item.examType,
                                 hasNegativeScore: item.hasNegativeScore,
+                                hasOnlineExam: item.hasOnlineExam,
+                                onlineExamMode: item.onlineExamMode,
                                 klassIds: item.klassPeriods.map(
                                   (kp) => kp.klass.id,
                                 ),
@@ -436,6 +441,17 @@ export default function GradePeriodComp({
                           >
                             <FileSpreadsheet size={16} />
                           </Link>
+                          {/* ⬅️ دکمه طراحی آزمون آنلاین */}
+                          {item.hasOnlineExam && (
+                            <Link
+                              href={`/dashboard/manager/grade-periods/${item.id}/online-exam`}
+                              title="طراحی آزمون آنلاین"
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-fuchsia-300 px-2.5 text-xs font-medium text-fuchsia-700 transition-colors hover:bg-fuchsia-50"
+                            >
+                              <ClipboardList size={15} />
+                              طراحی آزمون
+                            </Link>
+                          )}
                           {item.examType === "TEST" && (
                             <>
                               <AnswerKeyModal gradePeriodId={item.id} />

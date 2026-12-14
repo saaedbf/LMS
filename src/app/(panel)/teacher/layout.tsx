@@ -1,10 +1,14 @@
 // app/(panel)/teacher/layout.tsx
 import React, { ReactNode } from "react";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentContext } from "@/actions/authActions";
 import TeacherHeader from "./TeacherHeader";
 
-// ⚠️ مسیر ایمپورت TeacherHeader را چک کنید. اگر در جای دیگری است، اصلاح کنید.
+// صفحات پنل معلم خصوصی هستند و نباید در نتایج جست‌وجو ایندکس شوند
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function TeacherLayout({
   children,
@@ -36,6 +40,7 @@ export default async function TeacherLayout({
       {/* هدر فقط اگر مدرسه انتخاب شده باشد نمایش داده می‌شود */}
       {context && (
         <TeacherHeader
+          schoolId={context.schoolId}
           schoolName={context.school.title}
           year={context.academicYear.title}
           userName={

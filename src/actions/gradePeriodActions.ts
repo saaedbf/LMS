@@ -254,6 +254,8 @@ export async function createGradePeriod(input: unknown) {
           // ⬅️ اضافه شدن فیلدهای جدید
           examType: parsed.data.examType,
           hasNegativeScore: parsed.data.hasNegativeScore,
+          hasOnlineExam: parsed.data.hasOnlineExam,
+          onlineExamMode: parsed.data.onlineExamMode,
           lastEditedByUsername: username,
         },
       });
@@ -326,6 +328,28 @@ export async function updateGradePeriod(input: unknown) {
     });
 
     if (!existing) return error("دوره یافت نشد");
+
+    // ⬅️ اگر تنظیمات آزمون آنلاین تغییر کند و دانش‌آموزی آزمون را شروع کرده باشد،
+    // اجازه تغییر نمی‌دهیم تا پاسخ‌های ثبت‌شده از بین نروند.
+    const onlineExamSettingsChanged =
+      existing.hasOnlineExam !== parsed.data.hasOnlineExam ||
+      existing.onlineExamMode !== parsed.data.onlineExamMode;
+
+    if (onlineExamSettingsChanged) {
+      const attemptsCount = await prisma.onlineExamAttempt.count({
+        where: { onlineExam: { gradePeriodId: parsed.data.id } },
+      });
+      if (attemptsCount > 0) {
+        return error(
+          "امکان تغییر تنظیمات آزمون آنلاین پس از شروع آزمون توسط دانش‌آموزان وجود ندارد.",
+        );
+      }
+    }
+
+    // با تغییر حالت (مجموعه‌ای/جدا) یا غیرفعال شدن آزمون آنلاین، طراحی قبلی حذف می‌شود.
+    const shouldResetOnlineExams =
+      existing.onlineExamMode !== parsed.data.onlineExamMode ||
+      (existing.hasOnlineExam && !parsed.data.hasOnlineExam);
 
     const validKlasses = await prisma.klass.findMany({
       where: {
@@ -457,9 +481,17 @@ export async function updateGradePeriod(input: unknown) {
           // ⬅️ اضافه شدن فیلدهای جدید
           examType: parsed.data.examType,
           hasNegativeScore: parsed.data.hasNegativeScore,
+          hasOnlineExam: parsed.data.hasOnlineExam,
+          onlineExamMode: parsed.data.onlineExamMode,
           lastEditedByUsername: username,
         },
       });
+
+      if (shouldResetOnlineExams) {
+        await tx.onlineExam.deleteMany({
+          where: { gradePeriodId: period.id },
+        });
+      }
 
       // آپدیت کلاس‌های دوره
       await tx.gradePeriodKlass.deleteMany({

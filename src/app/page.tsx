@@ -9,10 +9,36 @@ import {
   ArrowLeft,
   CheckCircle,
 } from "lucide-react";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "EducationalOrganization",
+      "@id": `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      description: SITE_DESCRIPTION,
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: SITE_NAME,
+      inLanguage: "fa-IR",
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+  ],
+};
 
 export default function HomePage() {
   return (
     <main className="relative min-h-screen overflow-hidden bg-gradient-to-br from-indigo-950 via-purple-900 to-indigo-900">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       {/* ⬅️ بک‌گراند تزئینی */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {/* دایره‌های تزئینی */}
@@ -91,6 +117,7 @@ export default function HomePage() {
           </div>
 
           {/* ویژگی‌ها */}
+          <h2 className="sr-only">امکانات سامانه مدیریت مدارس</h2>
           <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard
               icon={<Users size={24} />}

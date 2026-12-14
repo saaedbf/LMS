@@ -63,6 +63,8 @@ type Props = {
     isVisible?: boolean; // ⬅️ اضافه شد
     examType?: "NORMAL" | "TEST";
     hasNegativeScore?: boolean;
+    hasOnlineExam?: boolean;
+    onlineExamMode?: "COLLECTIVE" | "SEPARATE";
     klassIds?: string[];
     lessonsByPaye?: { payeId: number; lessonIds: string[] }[];
   };
@@ -108,6 +110,8 @@ export default function GradePeriodForm({
           isVisible: initialData.isVisible ?? true, // ⬅️ اضافه شد
           examType: initialData.examType ?? "NORMAL",
           hasNegativeScore: initialData.hasNegativeScore ?? false,
+          hasOnlineExam: initialData.hasOnlineExam ?? false,
+          onlineExamMode: initialData.onlineExamMode ?? "SEPARATE",
           klassIds: initialData.klassIds || [],
           lessonsByPaye: initialData.lessonsByPaye || [],
         }
@@ -120,11 +124,15 @@ export default function GradePeriodForm({
           isVisible: true, // ⬅️ پیش‌فرض
           examType: "NORMAL",
           hasNegativeScore: false,
+          hasOnlineExam: false,
+          onlineExamMode: "SEPARATE",
           klassIds: [],
           lessonsByPaye: [],
         },
   });
   const examType = watch("examType");
+  const hasOnlineExam = watch("hasOnlineExam");
+  const onlineExamMode = watch("onlineExamMode");
   const selectedKlassIds = watch("klassIds") || [];
   const lessonsByPaye = watch("lessonsByPaye") || [];
 
@@ -496,6 +504,82 @@ export default function GradePeriodForm({
                   </span>
                   <span className="text-xs text-amber-700">
                     (هر ۳ پاسخ اشتباه، معادل ۱ پاسخ صحیح کسر می‌شود)
+                  </span>
+                </div>
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* ⬅️ بخش آزمون آنلاین */}
+        <div className="col-span-full rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-zinc-800">
+            <FileQuestion size={18} className="text-emerald-600" />
+            آزمون آنلاین
+          </h3>
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border-2 border-zinc-200 bg-white p-3 transition-all hover:border-zinc-300">
+            <input
+              type="checkbox"
+              {...register("hasOnlineExam")}
+              className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600"
+            />
+            <div className="flex flex-col">
+              <span className="text-sm font-medium text-zinc-800">
+                برگزاری آزمون آنلاین
+              </span>
+              <span className="mt-0.5 text-xs text-zinc-500">
+                در صورت فعال بودن، امکان طراحی آزمون آنلاین برای این دوره فراهم
+                می‌شود.
+              </span>
+            </div>
+          </label>
+
+          {hasOnlineExam && (
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 p-4 transition-all ${
+                  onlineExamMode === "COLLECTIVE"
+                    ? "border-emerald-500 bg-emerald-50"
+                    : "border-zinc-200 bg-white hover:border-zinc-300"
+                }`}
+              >
+                <input
+                  type="radio"
+                  value="COLLECTIVE"
+                  {...register("onlineExamMode")}
+                  className="mt-1 h-4 w-4"
+                />
+                <div className="flex flex-col">
+                  <span className="font-medium text-zinc-800">
+                    همه درس‌ها همزمان (مجموعه‌ای)
+                  </span>
+                  <span className="mt-1 text-xs text-zinc-500">
+                    یک آزمون مشترک برای همه کلاس‌های یک پایه و رشته با یک زمان
+                    واحد.
+                  </span>
+                </div>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 p-4 transition-all ${
+                  onlineExamMode === "SEPARATE"
+                    ? "border-emerald-500 bg-emerald-50"
+                    : "border-zinc-200 bg-white hover:border-zinc-300"
+                }`}
+              >
+                <input
+                  type="radio"
+                  value="SEPARATE"
+                  {...register("onlineExamMode")}
+                  className="mt-1 h-4 w-4"
+                />
+                <div className="flex flex-col">
+                  <span className="font-medium text-zinc-800">
+                    هر درس زمان خودش (جدا)
+                  </span>
+                  <span className="mt-1 text-xs text-zinc-500">
+                    برای هر کلاس و درس، زمان‌بندی و سوالات مستقل تعریف می‌شود.
                   </span>
                 </div>
               </label>

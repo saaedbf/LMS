@@ -13,6 +13,12 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  experimental: {
+    serverActions: {
+      // برای ورود گروهی فایل HTML بانک سوال (فایل‌های ذخیره‌شده مونتا بزرگ هستند)
+      bodySizeLimit: "15mb",
+    },
+  },
   async redirects() {
     return [
       {

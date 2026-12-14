@@ -1,13 +1,25 @@
-import { MetadataRoute } from "next";
+import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: {
-      userAgent: "*",
-      allow: "/",
-      // اگر بخش‌هایی دارید که نمی‌خواهید ایندکس شوند، اینجا Disallow کنید
-      // disallow: '/private/',
-    },
-    sitemap: "https://sch7.ir/sitemap.xml",
+    rules: [
+      {
+        userAgent: "*",
+        allow: "/",
+        disallow: [
+          "/api/",
+          "/dashboard/",
+          "/teacher/",
+          "/student/",
+          "/select-context",
+          "/login",
+          "/register",
+          "/test-auth",
+        ],
+      },
+    ],
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

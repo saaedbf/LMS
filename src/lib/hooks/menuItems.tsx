@@ -15,6 +15,7 @@ import {
   MdMap,
   MdLayers,
   MdAttachMoney,
+  MdQuiz,
 } from "react-icons/md";
 import { FaAward, FaUserPlus } from "react-icons/fa";
 import { ClipboardCheck, FileText } from "lucide-react";
@@ -201,6 +202,16 @@ export const masterMenuItems: MenuItem[] = [
     bgColor: "bg-zinc-100",
   },
 
+  {
+    title: "بانک سوال",
+    href: "/dashboard/master/question-bank",
+    spacing: false,
+    subMenu: false,
+    subMenuItems: [],
+    icon: <MdQuiz />,
+    color: "text-fuchsia-600",
+    bgColor: "bg-fuchsia-100",
+  },
   {
     title: "مدیریت مدارس",
     href: "/dashboard/master/school",

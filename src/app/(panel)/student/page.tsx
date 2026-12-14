@@ -1,5 +1,6 @@
 import { getCurrentContext } from "@/actions/authActions";
 import { getStudentPanelData } from "@/actions/studentPanelActions";
+import { getStudentOnlineExams } from "@/actions/onlineExamActions";
 import {
   BookOpen,
   FileText,
@@ -8,12 +9,17 @@ import {
   Wallet,
   AlertTriangle,
   GraduationCap,
+  ClipboardList,
 } from "lucide-react";
 import Link from "next/link";
+import StudentExamsList, {
+  type StudentExamItem,
+} from "./exams/StudentExamsList";
 
 export default async function StudentHomePage() {
   const { user } = await getCurrentContext();
   const res = await getStudentPanelData();
+  const examsRes = await getStudentOnlineExams();
 
   if (res.status === "error") {
     return (
@@ -146,6 +152,31 @@ export default async function StudentHomePage() {
               content
             );
           })}
+        </div>
+      )}
+
+      {/* ⬅️ باکس آزمون‌های آنلاین */}
+      {examsRes.status === "success" && (
+        <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between border-b border-zinc-100 pb-3">
+            <div className="flex items-center gap-2">
+              <ClipboardList size={20} className="text-fuchsia-600" />
+              <h2 className="text-sm font-bold text-zinc-800">
+                آزمون‌های آنلاین
+              </h2>
+            </div>
+            <Link
+              href="/student/exams"
+              className="text-xs font-medium text-emerald-700 hover:underline"
+            >
+              مشاهده همه
+            </Link>
+          </div>
+          <StudentExamsList
+            items={examsRes.data.items as StudentExamItem[]}
+            initialNow={examsRes.data.now}
+            compact
+          />
         </div>
       )}
 

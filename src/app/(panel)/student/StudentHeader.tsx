@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Wallet,
   KeyRound, // ⬅️ اضافه شد
+  ClipboardList,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import ChangePasswordModal from "@/components/widgets/ChangePasswordModal"; // ⬅️ اضافه شد
@@ -81,6 +82,12 @@ export default function StudentHeader({
       label: "شهریه",
       icon: Wallet,
       show: showTuition,
+    },
+    {
+      href: "/student/exams",
+      label: "آزمون‌های آنلاین",
+      icon: ClipboardList,
+      show: true,
     },
   ];
 

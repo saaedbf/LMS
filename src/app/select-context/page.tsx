@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import {
   getCurrentContext,
   getUserAssignments,
@@ -5,6 +6,12 @@ import {
 } from "@/actions/authActions";
 import { redirect } from "next/navigation";
 import ContextSelectorClient from "./ContextSelectorClient";
+
+// صفحه انتخاب واحد آموزشی خصوصی است و نباید ایندکس شود
+export const metadata: Metadata = {
+  title: "انتخاب واحد آموزشی",
+  robots: { index: false, follow: false },
+};
 
 function getRedirectPathByRole(role: string | null): string {
   switch (role) {

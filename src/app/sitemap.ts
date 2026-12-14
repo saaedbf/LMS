@@ -1,13 +1,12 @@
-import { MetadataRoute } from "next";
+import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     {
-      url: "https://sch7.ir",
-      lastModified: new Date(),
-      changeFrequency: "yearly",
+      url: `${SITE_URL}/`,
+      changeFrequency: "monthly",
       priority: 1,
     },
-    // بقیه صفحات مهم سایت را اینجا اضافه کنید
   ];
 }

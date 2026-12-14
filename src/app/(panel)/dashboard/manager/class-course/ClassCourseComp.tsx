@@ -123,6 +123,7 @@ export default function ClassCourseComp({
       setExporting(false);
     }
   };
+  console.log();
   return (
     <div className="p-2">
       <TitlePage>تخصیص معلم به دروس کلاس‌ها</TitlePage>

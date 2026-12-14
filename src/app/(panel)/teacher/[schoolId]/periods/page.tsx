@@ -37,7 +37,7 @@ export default async function TeacherPeriodsPage({ params }: Props) {
           یک دوره را برای ثبت نمرات انتخاب کنید.
         </p>
       </div>
-      <BackButton href="/teacher" label="بازگشت به لیست مدارس" />
+      <BackButton href={`/teacher/${schoolId}`} label="بازگشت به پنل معلم" />
       {periods.length === 0 ? (
         <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center">
           <p className="text-sm text-zinc-500">

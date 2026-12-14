@@ -18,6 +18,8 @@ export const createGradePeriodSchema = z.object({
   isVisible: z.boolean().default(true), // ⬅️ اضافه شد
   examType: z.enum(["NORMAL", "TEST"]).default("NORMAL"),
   hasNegativeScore: z.boolean().default(false),
+  hasOnlineExam: z.boolean().default(false),
+  onlineExamMode: z.enum(["COLLECTIVE", "SEPARATE"]).default("SEPARATE"),
   klassIds: z.array(z.string().min(1)).min(1, "حداقل یک کلاس را انتخاب کنید"),
 
   // ⬅️ تغییر: دروس بر اساس پایه

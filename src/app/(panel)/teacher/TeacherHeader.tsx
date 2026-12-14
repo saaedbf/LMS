@@ -12,18 +12,27 @@ import {
   User,
   ChevronLeft,
   KeyRound,
+  ClipboardCheck,
+  ClipboardList,
+  School,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import ChangePasswordModal from "@/components/widgets/ChangePasswordModal";
 import SwitchContextButton from "@/components/SwitchContextButton";
 
 type Props = {
+  schoolId: number;
   schoolName: string;
   year: string;
   userName: string;
 };
 
-export default function TeacherHeader({ schoolName, year, userName }: Props) {
+export default function TeacherHeader({
+  schoolId,
+  schoolName,
+  year,
+  userName,
+}: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const pathname = usePathname();
@@ -41,7 +50,27 @@ export default function TeacherHeader({ schoolName, year, userName }: Props) {
     }
   };
 
-  const menuItems = [{ href: "/teacher", label: "صفحه اصلی", icon: Home }];
+  const menuItems = [
+    { href: `/teacher/${schoolId}`, label: "صفحه اصلی", icon: Home },
+    {
+      href: `/teacher/${schoolId}/periods`,
+      label: "ثبت نمره",
+      icon: ClipboardList,
+    },
+    {
+      href: `/teacher/${schoolId}/exams`,
+      label: "تصحیح اوراق",
+      icon: ClipboardCheck,
+    },
+    { href: "/teacher", label: "مدارس من", icon: School },
+  ];
+
+  const isItemActive = (href: string) => {
+    if (href === "/teacher" || href === `/teacher/${schoolId}`) {
+      return pathname === href;
+    }
+    return pathname.startsWith(href);
+  };
 
   return (
     <>
@@ -57,7 +86,7 @@ export default function TeacherHeader({ schoolName, year, userName }: Props) {
               <Menu size={20} />
             </button>
 
-            <Link href="/teacher" className="flex items-center gap-2">
+            <Link href={`/teacher/${schoolId}`} className="flex items-center gap-2">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
                 <Home size={18} />
               </div>
@@ -111,10 +140,7 @@ export default function TeacherHeader({ schoolName, year, userName }: Props) {
           <div className="mx-auto flex max-w-7xl items-center gap-1 px-4 py-2 sm:px-6 lg:px-8">
             {menuItems.map((item) => {
               const Icon = item.icon;
-              const isActive =
-                item.href === "/teacher"
-                  ? pathname === item.href
-                  : pathname.startsWith(item.href);
+              const isActive = isItemActive(item.href);
 
               return (
                 <Link
@@ -184,10 +210,7 @@ export default function TeacherHeader({ schoolName, year, userName }: Props) {
             <nav className="p-2">
               {menuItems.map((item) => {
                 const Icon = item.icon;
-                const isActive =
-                  item.href === "/teacher"
-                    ? pathname === item.href
-                    : pathname.startsWith(item.href);
+                const isActive = isItemActive(item.href);
 
                 return (
                   <Link
