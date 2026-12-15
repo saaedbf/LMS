@@ -23,6 +23,7 @@ function error(message: string): ActionError {
 type BulkResult = {
   total: number;
   created: number;
+  updated: number;
   skipped: number;
   errors: Array<{
     row: number;
@@ -83,6 +84,7 @@ export async function bulkCreateStudents(
   const result: BulkResult = {
     total: rows.length,
     created: 0,
+    updated: 0,
     skipped: 0,
     errors: [],
   };
@@ -98,19 +100,19 @@ export async function bulkCreateStudents(
       enrollments: {
         where: { schoolId, academicYearId },
         select: { id: true },
-      },
-    },
+      },    },
   });
 
   const existingStudentMap = new Map(
     existingStudents.map((s) => [s.nationalCode, s]),
   );
 
-  // ۳. فیلتر کردن ردیف‌های تکراری
+  // ۳. آماده‌سازی ردیف‌ها: ثبت‌نام جدید یا به‌روزرسانی دانش‌آموز موجود
   const rowsToProcess: Array<{
     row: (typeof rows)[number];
     rowNumber: number;
     existingStudentId: string | null;
+    mode: "create" | "update";
   }> = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -119,12 +121,12 @@ export async function bulkCreateStudents(
     const existing = existingStudentMap.get(row.nationalCode);
 
     if (existing && existing.enrollments.length > 0) {
-      result.errors.push({
-        row: rowNumber,
-        nationalCode: row.nationalCode,
-        message: "این دانش‌آموز قبلاً در این مدرسه و سال ثبت‌نام شده است",
+      rowsToProcess.push({
+        row,
+        rowNumber,
+        existingStudentId: existing.id,
+        mode: "update",
       });
-      result.skipped++;
       continue;
     }
 
@@ -132,14 +134,54 @@ export async function bulkCreateStudents(
       row,
       rowNumber,
       existingStudentId: existing?.id ?? null,
+      mode: "create",
     });
   }
 
   // ۴. پردازش موازی با محدودیت
   await runWithConcurrency(rowsToProcess, CONCURRENCY, async (item) => {
-    const { row, rowNumber, existingStudentId } = item;
+    const { row, rowNumber, existingStudentId, mode } = item;
 
     try {
+      if (mode === "update" && existingStudentId) {
+        const updateData: {
+          firstName: string;
+          lastName: string;
+          lastEditedByUsername: string;
+          phone?: string;
+          fatherName?: string;
+        } = {
+          firstName: row.firstName,
+          lastName: row.lastName,
+          lastEditedByUsername: username,
+        };
+        if (row.phone?.trim()) updateData.phone = row.phone.trim();
+        if (row.fatherName?.trim()) updateData.fatherName = row.fatherName.trim();
+
+        await prisma.student.update({
+          where: { id: existingStudentId },
+          data: updateData,
+        });
+
+        // نام نمایشی حساب کاربری دانش‌آموز (در صورت وجود) هم‌سان می‌شود.
+        try {
+          const studentEmail = `${row.nationalCode}@lms.local`.toLowerCase();
+          await prisma.user.updateMany({
+            where: { email: studentEmail },
+            data: {
+              firstName: row.firstName,
+              lastName: row.lastName,
+              name: `${row.firstName} ${row.lastName}`,
+            },
+          });
+        } catch {
+          // به‌روزرسانی پروفایل دانش‌آموز نباید به‌خاطر حساب کاربری متوقف شود.
+        }
+
+        result.updated++;
+        return;
+      }
+
       // ۴.۱ ساخت/آپدیت دانش‌آموز + ثبت‌نام در یک تراکنش کوتاه
       const enrollment = await prisma.$transaction(async (tx) => {
         let studentId = existingStudentId;

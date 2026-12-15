@@ -55,6 +55,7 @@ type ServerExam = {
     options: string[];
     correctOption: number | null;
     imageData?: string | null;
+    answerText?: string | null;
     score: number;
     order: number;
   }[];
@@ -83,6 +84,7 @@ type LocalQuestion = {
   options: string[];
   correctOption: number | null;
   imageData: string | null;
+  answerText: string | null;
   score: number;
 };
 
@@ -116,6 +118,7 @@ function newQuestion(darsPayeReshtehId: string): LocalQuestion {
     options: ["", "", "", ""],
     correctOption: 0,
     imageData: null,
+    answerText: null,
     score: 1,
   };
 }
@@ -248,6 +251,7 @@ export default function OnlineExamDesigner({
               : ["", "", "", ""],
           correctOption: q.correctOption,
           imageData: q.imageData ?? null,
+          answerText: q.answerText ?? null,
           score: q.score,
         })),
       })),
@@ -292,6 +296,7 @@ export default function OnlineExamDesigner({
               : ["", "", "", ""],
           correctOption: q.correctOption,
           imageData: q.imageData,
+          answerText: q.answerText,
           score,
         })),
       ],
@@ -401,6 +406,7 @@ export default function OnlineExamDesigner({
             options,
             correctOption,
             imageData: q.imageData,
+            answerText: q.answerText,
             score,
           };
         });

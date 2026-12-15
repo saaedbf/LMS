@@ -84,6 +84,7 @@ type ValidatedQuestion = {
   correctOption: number | null;
   difficulty: QuestionDifficulty;
   imageData: string | null;
+  answerText: string | null;
 };
 
 function validateQuestion(
@@ -98,6 +99,7 @@ function validateQuestion(
     correctOption?: unknown;
     difficulty?: unknown;
     imageData?: unknown;
+    answerText?: unknown;
   },
   options?: { allowMissingCorrect?: boolean },
 ): ValidatedQuestion {
@@ -156,6 +158,7 @@ function validateQuestion(
     correctOption,
     difficulty,
     imageData,
+    answerText: cleanNullable(input.answerText),
   };
 }
 
@@ -304,6 +307,7 @@ export async function listQuestionBankItems(filters: QuestionBankFilters = {}) {
         chapter: item.chapter,
         subtitle: item.subtitle,
         imageData: item.imageData,
+        answerText: item.answerText,
         source: item.source,
         createdAt: item.createdAt.toISOString(),
         lessonId: item.darsPayeReshtehId,
@@ -396,6 +400,7 @@ export async function getQuestionBankForExamDesign(
         chapter: item.chapter,
         subtitle: item.subtitle,
         imageData: item.imageData,
+        answerText: item.answerText,
       })),
     });
   } catch (err) {
@@ -418,6 +423,7 @@ export type QuestionBankInput = {
   correctOption?: number | null;
   difficulty?: QuestionDifficulty;
   imageData?: string | null;
+  answerText?: string | null;
 };
 
 export async function createQuestionBankItem(input: QuestionBankInput) {
@@ -441,6 +447,7 @@ export async function createQuestionBankItem(input: QuestionBankInput) {
         correctOption: validated.correctOption,
         difficulty: validated.difficulty,
         imageData: validated.imageData,
+        answerText: validated.answerText,
         source: "manual",
         createdByUsername: master.username,
       },
@@ -486,6 +493,7 @@ export async function updateQuestionBankItem(
         correctOption: validated.correctOption,
         difficulty: validated.difficulty,
         imageData: validated.imageData,
+        answerText: validated.answerText,
       },
     });
 
@@ -566,6 +574,7 @@ export async function importQuestionBankFromHtml(input: {
         correctOption: q.correctOption,
         difficulty: q.difficulty,
         imageData: q.imageData,
+        answerText: q.answerText,
         source: "monta",
         sourceRef,
         createdByUsername: master.username,
@@ -621,6 +630,7 @@ export type QuestionBankBulkRow = {
   correctOption?: number | null;
   difficulty?: string | null;
   imageData?: string | null;
+  answerText?: string | null;
   sourceRef?: string | null;
 };
 
@@ -660,6 +670,7 @@ export async function bulkCreateQuestionBankItems(input: {
             correctOption: row.correctOption,
             difficulty: row.difficulty,
             imageData: row.imageData,
+            answerText: row.answerText,
           },
           { allowMissingCorrect: true },
         );
@@ -683,6 +694,7 @@ export async function bulkCreateQuestionBankItems(input: {
               correctOption: validated.correctOption,
               difficulty: validated.difficulty,
               imageData: validated.imageData,
+              answerText: validated.answerText,
               isActive: true,
             },
             create: {
@@ -696,6 +708,7 @@ export async function bulkCreateQuestionBankItems(input: {
               correctOption: validated.correctOption,
               difficulty: validated.difficulty,
               imageData: validated.imageData,
+              answerText: validated.answerText,
               source,
               sourceRef,
               createdByUsername: master.username,
@@ -714,6 +727,7 @@ export async function bulkCreateQuestionBankItems(input: {
               correctOption: validated.correctOption,
               difficulty: validated.difficulty,
               imageData: validated.imageData,
+              answerText: validated.answerText,
               source,
               createdByUsername: master.username,
             },

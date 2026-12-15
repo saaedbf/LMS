@@ -23,6 +23,8 @@ export type StudentExamItem = {
   questionsCount: number;
   totalScore: number;
   status: "upcoming" | "active" | "ended" | "submitted" | "expired";
+  reviewAvailable: boolean;
+  reviewFrom: string | null;
   groupTitle: string;
   attempt: {
     id: string;
@@ -116,7 +118,7 @@ export default function StudentExamsList({
       {visible.map((item) => {
         const status = computeStatus(item, now);
         const styles = STATUS_STYLES[status];
-        const canEnter = status === "active" || status === "submitted";
+        const canEnter = status === "active";
 
         return (
           <div
@@ -201,19 +203,29 @@ export default function StudentExamsList({
               {canEnter && (
                 <Link
                   href={`/student/exams/${item.id}`}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-white ${
-                    status === "active"
-                      ? "bg-emerald-600 hover:bg-emerald-700"
-                      : "bg-blue-600 hover:bg-blue-700"
-                  }`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700"
                 >
                   <PlayCircle size={15} />
-                  {status === "active"
-                    ? item.attempt
-                      ? "ادامه آزمون"
-                      : "ورود به آزمون"
-                    : "مشاهده نتیجه"}
+                  {item.attempt ? "ادامه آزمون" : "ورود به آزمون"}
                 </Link>
+              )}
+              {status === "submitted" && item.reviewAvailable && (
+                <Link
+                  href={`/student/exams/${item.id}/review`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+                >
+                  <FileQuestion size={15} />
+                  مشاهده سوالات و پاسخ تشریحی
+                </Link>
+              )}
+              {status === "submitted" && !item.reviewAvailable && (
+                <span className="text-xs text-zinc-500">
+                  {item.reviewFrom
+                    ? `نمایش پاسخ‌ها و پاسخ تشریحی از ${formatDateTime(
+                        item.reviewFrom,
+                      )}`
+                    : "پاسخ‌ها پس از پایان مهلت نمایش داده می‌شود"}
+                </span>
               )}
             </div>
           </div>

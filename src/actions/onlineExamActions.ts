@@ -22,6 +22,9 @@ function error(message: string): ActionError {
 
 const ONLINE_EXAM_ROUTE = "/dashboard/manager/grade-periods";
 
+// فاصله زمانی نمایش پاسخ‌ها و پاسخ تشریحی به دانش‌آموز پس از پایان آزمون
+const REVIEW_DELAY_MS = 48 * 60 * 60 * 1000;
+
 type DesignQuestion = {
   darsPayeReshtehId: string;
   type: OnlineQuestionType;
@@ -29,6 +32,7 @@ type DesignQuestion = {
   options: string[];
   correctOption: number | null;
   imageData?: string | null;
+  answerText?: string | null;
   score: number;
 };
 
@@ -369,6 +373,7 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
         options: Array.isArray(q.options) ? (q.options as string[]) : [],
         correctOption: q.correctOption,
         imageData: q.imageData,
+        answerText: q.answerText,
         score: q.score,
         order: q.order,
       })),
@@ -569,6 +574,7 @@ export async function saveOnlineExamDesign(
         options: string[] | null;
         correctOption: number | null;
         imageData: string | null;
+        answerText: string | null;
         score: number;
         order: number;
       }[];
@@ -660,6 +666,10 @@ export async function saveOnlineExamDesign(
           typeof q.imageData === "string" && q.imageData.trim().length > 0
             ? q.imageData
             : null;
+        const answerText =
+          typeof q.answerText === "string" && q.answerText.trim().length > 0
+            ? q.answerText.trim().slice(0, 20_000)
+            : null;
 
         if (imageData && imageData.length > 1_500_000) {
           throw new Error("حجم تصویر سوال بیش از حد مجاز است");
@@ -690,6 +700,7 @@ export async function saveOnlineExamDesign(
           options,
           correctOption,
           imageData,
+          answerText,
           score,
           order: index,
         };
@@ -762,6 +773,7 @@ export async function getStudentOnlineExams() {
   if (!enrollment) return success({ items: [], now: new Date().toISOString() });
 
   try {
+    const access = getExamAccessCondition(enrollment);
     const exams = await prisma.onlineExam.findMany({
       where: {
         isActive: true,
@@ -771,7 +783,12 @@ export async function getStudentOnlineExams() {
           isActive: true,
           hasOnlineExam: true,
         },
-        ...getExamAccessCondition(enrollment),
+        OR: [
+          ...access.OR,
+          // آزمون‌هایی که دانش‌آموز قبلاً در آن شرکت کرده است، حتی اگر
+          // بعداً کلاس او تغییر کرده باشد، در لیست بمانند.
+          { attempts: { some: { studentEnrollmentId: enrollment.id } } },
+        ],
       },
       include: {
         gradePeriod: { select: { id: true, title: true } },
@@ -828,6 +845,13 @@ export async function getStudentOnlineExams() {
       else if (attempt?.deadline && now > attempt.deadline) status = "expired";
       else status = "active";
 
+      const reviewFrom = attempt?.submittedAt
+        ? new Date(
+            Math.max(attempt.submittedAt.getTime(), exam.endAt.getTime()) +
+              REVIEW_DELAY_MS,
+          )
+        : null;
+
       return {
         id: exam.id,
         title: exam.gradePeriod.title,
@@ -838,6 +862,8 @@ export async function getStudentOnlineExams() {
         questionsCount: exam.questions.length,
         totalScore,
         status,
+        reviewAvailable: !!reviewFrom && now >= reviewFrom,
+        reviewFrom: reviewFrom?.toISOString() ?? null,
         groupTitle:
           exam.mode === "COLLECTIVE"
             ? `${exam.paye?.title ?? ""} - ${exam.reshtehTahsili?.title ?? ""}`
@@ -1658,6 +1684,7 @@ export async function getStudentExamAnswersForGrading(
         options: Array.isArray(q.options) ? (q.options as string[]) : [],
         correctOption: q.correctOption,
         imageData: q.imageData,
+        answerText: q.answerText,
         score: q.score,
         answer: a
           ? {
@@ -1767,4 +1794,120 @@ export async function gradeOnlineExamAnswer(input: {
     lessonRawScore: Math.round(lessonRawScore * 100) / 100,
     normalizedScore: normalizeScoreToTwenty(lessonRawScore, lessonMaxScore),
   });
+}
+
+// ==========================================
+// دانش‌آموز: مرور پاسخ‌ها و پاسخ تشریحی (۴۸ ساعت پس از آزمون)
+// ==========================================
+
+export async function getStudentExamReview(examId: string) {
+  const enrollment = await getStudentEnrollment();
+  if (!enrollment) return error("ثبت‌نام دانش‌آموز یافت نشد");
+
+  try {
+    const exam = await prisma.onlineExam.findFirst({
+      where: {
+        id: examId,
+        gradePeriod: {
+          schoolId: enrollment.schoolId,
+          academicYearId: enrollment.academicYearId,
+          hasOnlineExam: true,
+        },
+        attempts: { some: { studentEnrollmentId: enrollment.id } },
+      },
+      include: {
+        gradePeriod: { select: { title: true } },
+        paye: { select: { title: true } },
+        reshtehTahsili: { select: { title: true } },
+        klass: { select: { title: true } },
+        darsPayeReshteh: {
+          include: { reshtehTadris: { select: { title: true } } },
+        },
+        questions: {
+          orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+          include: {
+            darsPayeReshteh: { select: { reshtehTadris: { select: { title: true } } } },
+          },
+        },
+        attempts: {
+          where: { studentEnrollmentId: enrollment.id },
+          take: 1,
+        },
+      },
+    });
+
+    if (!exam) return error("آزمون یافت نشد");
+
+    const attempt = exam.attempts[0] ?? null;
+    if (!attempt || !attempt.submittedAt) {
+      return error("شما این آزمون را به پایان نرسانده‌اید");
+    }
+
+    const reviewFrom = new Date(
+      Math.max(attempt.submittedAt.getTime(), exam.endAt.getTime()) +
+        REVIEW_DELAY_MS,
+    );
+    const now = new Date();
+    if (now < reviewFrom) {
+      return error(
+        `نمایش سوالات و پاسخ تشریحی این آزمون از ${reviewFrom.toLocaleDateString(
+          "fa-IR",
+        )} فعال می‌شود (۴۸ ساعت پس از پایان آزمون).`,
+      );
+    }
+
+    const answers = await prisma.onlineExamAnswer.findMany({
+      where: { attemptId: attempt.id },
+    });
+    const answerMap = new Map(answers.map((a) => [a.questionId, a]));
+
+    const totalScore = exam.questions.reduce((sum, q) => sum + q.score, 0);
+
+    return success({
+      exam: {
+        id: exam.id,
+        title: exam.gradePeriod.title,
+        mode: exam.mode,
+        groupTitle:
+          exam.mode === "COLLECTIVE"
+            ? `${exam.paye?.title ?? ""} - ${exam.reshtehTahsili?.title ?? ""}`
+            : `${exam.klass?.title ?? ""} - ${exam.darsPayeReshteh?.reshtehTadris.title ?? ""}`,
+        startAt: exam.startAt.toISOString(),
+        endAt: exam.endAt.toISOString(),
+        totalScore,
+      },
+      attempt: {
+        id: attempt.id,
+        submittedAt: attempt.submittedAt.toISOString(),
+        totalScore: attempt.totalScore,
+      },
+      questions: exam.questions.map((q) => {
+        const a = answerMap.get(q.id);
+        return {
+          id: q.id,
+          type: q.type,
+          text: q.text,
+          options: Array.isArray(q.options) ? (q.options as string[]) : [],
+          correctOption: q.correctOption,
+          imageData: q.imageData,
+          answerText: q.answerText,
+          score: q.score,
+          lessonTitle: q.darsPayeReshteh.reshtehTadris.title,
+          answer: a
+            ? {
+                selectedOption: a.selectedOption,
+                textAnswer: a.textAnswer,
+                imageData: a.imageData,
+                isCorrect: a.isCorrect,
+                score: a.score,
+                isGraded: a.isGraded,
+              }
+            : null,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error("getStudentExamReview error:", err);
+    return error("خطا در دریافت پاسخ‌های آزمون");
+  }
 }

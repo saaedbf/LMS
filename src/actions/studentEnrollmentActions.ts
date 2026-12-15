@@ -9,6 +9,7 @@ import {
   updateStudentEnrollmentSchema,
 } from "@/lib/schemas/student";
 import { revalidatePath } from "next/cache";
+import type { Prisma } from "@prisma/client";
 
 type ActionSuccess<T> = { status: "success"; data: T };
 type ActionError = { status: "error"; error: string };
@@ -176,6 +177,87 @@ export async function createStudentEnrollment(input: unknown) {
   return { status: "success" as const, data: enrollment };
 }
 
+/**
+ * انتقال نمرات دانش‌آموز به درس‌های متناظر کلاس مقصد هنگام تغییر کلاس.
+ * نمره‌ها حذف نمی‌شوند؛ اگر برای درس مقصد نمره‌ای وجود داشته باشد،
+ * مقادیر خالی با مقادیر نمره قدیمی تکمیل می‌شود.
+ */
+async function migrateEnrollmentGradesToKlass(
+  tx: Prisma.TransactionClient,
+  enrollmentId: string,
+  targetKlassId: string,
+  username: string,
+) {
+  const grades = await tx.grade.findMany({
+    where: { studentEnrollmentId: enrollmentId },
+    include: {
+      gradePeriodLesson: {
+        select: {
+          id: true,
+          gradePeriodId: true,
+          darsPayeReshtehId: true,
+          klassId: true,
+        },
+      },
+    },
+  });
+
+  for (const grade of grades) {
+    const sourceLesson = grade.gradePeriodLesson;
+    if (sourceLesson.klassId === targetKlassId) continue;
+
+    const targetLesson = await tx.gradePeriodLesson.findUnique({
+      where: {
+        gradePeriodId_darsPayeReshtehId_klassId: {
+          gradePeriodId: sourceLesson.gradePeriodId,
+          darsPayeReshtehId: sourceLesson.darsPayeReshtehId,
+          klassId: targetKlassId,
+        },
+      },
+      select: { id: true },
+    });
+
+    // اگر کلاس مقصد برای این درس در این دوره تنظیم نشده، نمره قدیمی حفظ می‌شود.
+    if (!targetLesson) continue;
+
+    const conflict = await tx.grade.findUnique({
+      where: {
+        studentEnrollmentId_gradePeriodLessonId: {
+          studentEnrollmentId: enrollmentId,
+          gradePeriodLessonId: targetLesson.id,
+        },
+      },
+    });
+
+    if (!conflict) {
+      await tx.grade.update({
+        where: { id: grade.id },
+        data: {
+          gradePeriodLessonId: targetLesson.id,
+          lastEditedByUsername: username,
+        },
+      });
+      continue;
+    }
+
+    await tx.grade.update({
+      where: { id: conflict.id },
+      data: {
+        score: conflict.score ?? grade.score,
+        descriptiveValue: conflict.descriptiveValue ?? grade.descriptiveValue,
+        correctCount: conflict.correctCount ?? grade.correctCount,
+        wrongCount: conflict.wrongCount ?? grade.wrongCount,
+        blankCount: conflict.blankCount ?? grade.blankCount,
+        studentAnswers:
+          (conflict.studentAnswers ?? grade.studentAnswers) ?? undefined,
+        lastEditedByUsername: username,
+      },
+    });
+
+    await tx.grade.delete({ where: { id: grade.id } });
+  }
+}
+
 export async function updateStudentEnrollment(
   input: unknown,
 ): Promise<ActionSuccess<EnrollmentItem> | ActionError> {
@@ -194,7 +276,12 @@ export async function updateStudentEnrollment(
   try {
     const existingEnrollment = await prisma.studentEnrollment.findUnique({
       where: { id: parsed.data.enrollmentId },
-      select: { id: true, schoolId: true, academicYearId: true },
+      select: {
+        id: true,
+        schoolId: true,
+        academicYearId: true,
+        klassId: true,
+      },
     });
 
     if (!existingEnrollment) {
@@ -213,21 +300,32 @@ export async function updateStudentEnrollment(
       return error(klassCheck.message);
     }
 
-    const updatedEnrollment = await prisma.studentEnrollment.update({
-      where: { id: parsed.data.enrollmentId },
-      data: {
-        payeId: parsed.data.payeId,
-        reshtehTahsiliId: parsed.data.reshtehTahsiliId,
-        klassId: parsed.data.klassId,
-        lastEditedByUsername: currentUsername,
-      },
-      include: {
-        school: true,
-        academicYear: true,
-        paye: true,
-        reshtehTahsili: true,
-        klass: true,
-      },
+    const updatedEnrollment = await prisma.$transaction(async (tx) => {
+      if (existingEnrollment.klassId !== parsed.data.klassId) {
+        await migrateEnrollmentGradesToKlass(
+          tx,
+          parsed.data.enrollmentId,
+          parsed.data.klassId,
+          currentUsername,
+        );
+      }
+
+      return tx.studentEnrollment.update({
+        where: { id: parsed.data.enrollmentId },
+        data: {
+          payeId: parsed.data.payeId,
+          reshtehTahsiliId: parsed.data.reshtehTahsiliId,
+          klassId: parsed.data.klassId,
+          lastEditedByUsername: currentUsername,
+        },
+        include: {
+          school: true,
+          academicYear: true,
+          paye: true,
+          reshtehTahsili: true,
+          klass: true,
+        },
+      });
     });
 
     return success(mapEnrollment(updatedEnrollment));

@@ -73,6 +73,7 @@ export default function QuestionBankForm({
   const [imageData, setImageData] = useState<string | null>(
     item?.imageData ?? null,
   );
+  const [answerText, setAnswerText] = useState(item?.answerText ?? "");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
 
@@ -169,6 +170,7 @@ export default function QuestionBankForm({
       correctOption: cleanedCorrect,
       difficulty,
       imageData,
+      answerText: answerText.trim() || null,
     };
 
     setSaving(true);
@@ -366,6 +368,19 @@ export default function QuestionBankForm({
               </button>
             </div>
           )}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              پاسخ تشریحی / توضیح پاسخ (اختیاری)
+            </label>
+            <textarea
+              value={answerText}
+              onChange={(e) => setAnswerText(e.target.value)}
+              rows={3}
+              placeholder="پاسخ تشریحی یا توضیح راه‌حل که پس از آزمون به دانش‌آموز نمایش داده می‌شود..."
+              className="w-full rounded-lg border border-zinc-300 p-3 text-sm leading-7"
+            />
+          </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-600">

@@ -72,6 +72,7 @@ type GradeQuestion = {
   options: string[];
   correctOption: number | null;
   imageData?: string | null;
+  answerText?: string | null;
   score: number;
   answer: StudentAnswer | null;
 };
@@ -562,6 +563,17 @@ export default function TeacherExamGrader({
                       </p>
                     )}
                   </div>
+
+                  {question.answerText && (
+                    <details className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                      <summary className="cursor-pointer select-none font-bold text-emerald-700">
+                        پاسخ تشریحی مرجع
+                      </summary>
+                      <div className="mt-1 whitespace-pre-wrap leading-6">
+                        <MathText text={question.answerText} />
+                      </div>
+                    </details>
+                  )}
 
                   {/* کنترل تصحیح */}
                   {question.type !== "MULTIPLE_CHOICE" && (

@@ -547,6 +547,17 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                     )}
                   </div>
 
+                  {item.answerText && (
+                    <details className="mt-2 rounded-lg border border-fuchsia-100 bg-fuchsia-50/50 p-2 text-xs text-zinc-700">
+                      <summary className="cursor-pointer select-none font-medium text-fuchsia-700">
+                        پاسخ تشریحی
+                      </summary>
+                      <div className="mt-1 whitespace-pre-wrap leading-6">
+                        <MathText text={item.answerText} />
+                      </div>
+                    </details>
+                  )}
+
                   <div className="mt-3 flex justify-end gap-2 border-t border-zinc-100 pt-2">
                     <button
                       type="button"

@@ -15,6 +15,7 @@ export type ParsedBankQuestion = {
   subtitle: string | null;
   lessonTitle: string | null;
   imageData: string | null;
+  answerText: string | null;
 };
 
 export type MontaParseResult = {
@@ -489,6 +490,59 @@ function findSpanEnd(html: string, openTagEndIndex: number) {
 }
 
 /**
+ * پیدا کردن پایان یک تگ div با در نظر گرفتن divهای تودرتو.
+ */
+function findDivEnd(html: string, contentStart: number) {
+  let depth = 1;
+  const re = /<div\b|<\/div\s*>/gi;
+  re.lastIndex = contentStart;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    if (m[0].toLowerCase().startsWith("</")) depth -= 1;
+    else depth += 1;
+    if (depth === 0) return m.index;
+  }
+  return html.length;
+}
+
+/**
+ * استخراج پاسخ تشریحی/توضیح پاسخ از بخش «answer» مونتا.
+ * این بخش شامل توضیح راه‌حل یا پاسخ تشریحی سوال است و برای نمایش
+ * به دانش‌آموز پس از آزمون ذخیره می‌شود.
+ */
+function extractAnswerText(block: string) {
+  const answerIdMatch = block.match(
+    /<div[^>]*\bid=["']?answer\d+["']?[^>]*>/i,
+  );
+  let searchFrom = 0;
+  if (answerIdMatch?.index !== undefined) {
+    searchFrom = answerIdMatch.index + answerIdMatch[0].length;
+  }
+
+  const divRe = /<div\b[^>]*>/gi;
+  divRe.lastIndex = searchFrom;
+  let m: RegExpExecArray | null;
+  while ((m = divRe.exec(block))) {
+    const tag = m[0];
+    const classMatch = tag.match(
+      /\bclass=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    const cls = classMatch
+      ? classMatch[1] || classMatch[2] || classMatch[3] || ""
+      : "";
+    if (!/(^|\s)answer(\s|$)/i.test(cls)) continue;
+
+    const innerStart = m.index + tag.length;
+    const innerEnd = findDivEnd(block, innerStart);
+    const inner = block.slice(innerStart, innerEnd);
+    const text = cleanupText(stripTags(replaceFormulaSpans(inner))).trim();
+    return text.length > 0 ? text : null;
+  }
+
+  return null;
+}
+
+/**
  * جایگزینی هر span فرمول با متن ریاضی خوانا
  * این کار از تکرار شدن خروجی katex-html جلوگیری می‌کند.
  */
@@ -720,6 +774,7 @@ export function parseMontaHtml(html: string): MontaParseResult {
 
     const options = extractChoices(block);
     const imageData = extractImages(questionRegion);
+    const answerText = extractAnswerText(block);
 
     let correctOption: number | null = null;
     const answerMatch = block.match(
@@ -770,6 +825,7 @@ export function parseMontaHtml(html: string): MontaParseResult {
       subtitle: classified.subtitle,
       lessonTitle: classified.lessonTitle,
       imageData,
+      answerText,
     });
   }
 

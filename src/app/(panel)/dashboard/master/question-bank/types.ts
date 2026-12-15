@@ -27,6 +27,7 @@ export type BankItem = {
   chapter: string | null;
   subtitle: string | null;
   imageData: string | null;
+  answerText: string | null;
   source: string;
   createdAt: string;
   lessonId: string;

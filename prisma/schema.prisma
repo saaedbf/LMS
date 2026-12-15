@@ -985,6 +985,7 @@ model OnlineExamQuestion {
   options           Json? // برای چندگزینه‌ای: ["گزینه ۱", "گزینه ۲", ...]
   correctOption     Int? // ایندکس گزینه صحیح (از صفر)
   imageData         String? // تصویر/شکل سوال (Data URL)
+  answerText        String? // پاسخ تشریحی / توضیح پاسخ (از بانک سوال یا مونتا)
   score             Float              @default(1)
   order             Int                @default(0)
 
@@ -1069,6 +1070,7 @@ model QuestionBankItem {
   correctOption     Int? // ایندکس گزینه صحیح (از صفر)
   difficulty        QuestionDifficulty @default(MEDIUM)
   imageData         String? // تصویر/شکل سوال (Data URL)
+  answerText        String? // پاسخ تشریحی / توضیح پاسخ (از مونتا یا ورود دستی)
   source            String             @default("manual") // manual | monta | excel
   sourceRef         String? // شناسه سوال در منبع (برای جلوگیری از تکرار)
   isActive          Boolean            @default(true)

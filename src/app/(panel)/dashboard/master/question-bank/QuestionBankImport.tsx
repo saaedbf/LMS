@@ -149,6 +149,7 @@ export default function QuestionBankImport({
         "سختی": "متوسط",
         "نوع": "چند گزینه‌ای",
         "تصویر": "",
+        "پاسخ تشریحی": "توضیح راه‌حل یا پاسخ تشریحی سوال...",
       },
     ];
     const ws = XLSX.utils.json_to_sheet(template);
@@ -164,6 +165,7 @@ export default function QuestionBankImport({
       { wch: 12 },
       { wch: 16 },
       { wch: 20 },
+      { wch: 50 },
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "بانک سوال");
@@ -219,6 +221,9 @@ export default function QuestionBankImport({
     const difficultyValue = cellText(get("سختی", "سطح", "difficulty"));
     const typeValue = cellText(get("نوع", "نوع سوال", "type"));
     const imageValue = cellText(get("تصویر", "image", "عکس"));
+    const answerTextValue = cellText(
+      get("پاسخ تشریحی", "پاسخ تشریحی سوال", "answertext", "explanation"),
+    );
 
     const optionEntries: { n: number; text: string }[] = [];
     for (let i = 1; i <= OPTION_KEYS_MAX; i++) {
@@ -272,6 +277,7 @@ export default function QuestionBankImport({
       correctOption,
       difficulty: difficultyFromLabel(difficultyValue),
       imageData,
+      answerText: answerTextValue || null,
     };
   }
 
@@ -301,6 +307,7 @@ export default function QuestionBankImport({
           correctOption: r.correctOption,
           difficulty: r.difficulty,
           imageData: r.imageData,
+          answerText: r.answerText,
         })),
       });
       if (res.status === "error") {
@@ -391,8 +398,9 @@ export default function QuestionBankImport({
         <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-6 text-blue-800">
             فایل ذخیره‌شده صفحه «ساخت آزمون با بانک سوال» در مونتا را انتخاب
-            کنید. متن سوال، گزینه‌ها، گزینه صحیح، سطح دشواری و شکل سوال (در
-            صورت وجود) استخراج می‌شود. فقط سوالات موجود در همان صفحه ذخیره‌شده
+            کنید. متن سوال، گزینه‌ها، گزینه صحیح، سطح دشواری، شکل سوال و پاسخ
+            تشریحی (در صورت وجود) استخراج می‌شود. فقط سوالات موجود در همان صفحه
+            ذخیره‌شده
             (مثلاً ۳۰ سوال) وارد می‌شوند؛ برای سوالات بیشتر، صفحه بعدی را هم
             ذخیره و دوباره وارد کنید. پیشنهاد می‌شود قبل از ثبت نهایی، لیست
             سوالات را بررسی کنید.
@@ -483,8 +491,8 @@ export default function QuestionBankImport({
         <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-6 text-emerald-800">
             ستون‌های مورد نیاز: فصل، زیرعنوان، متن سوال، گزینه ۱ تا ۶، گزینه
-            صحیح، سختی، نوع (اختیاری) و تصویر (اختیاری، Data URL). فایل CSV هم
-            پشتیبانی می‌شود.
+            صحیح، سختی، نوع (اختیاری)، تصویر (اختیاری، Data URL) و پاسخ
+            تشریحی (اختیاری). فایل CSV هم پشتیبانی می‌شود.
           </div>
 
           <div className="flex flex-wrap gap-2">

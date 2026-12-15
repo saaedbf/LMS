@@ -30,6 +30,7 @@ export type BankPickedQuestion = {
   difficulty: QuestionDifficultyValue;
   chapter: string | null;
   subtitle: string | null;
+  answerText: string | null;
 };
 
 const SCORE_OPTIONS = Array.from(

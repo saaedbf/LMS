@@ -254,7 +254,10 @@ export default function BulkStudentUpload({
         toast.error(res.error);
       } else {
         setResult(res.data);
-        toast.success(`${res.data.created} دانش‌آموز با موفقیت ثبت شد`);
+        const parts: string[] = [];
+        if (res.data.created > 0) parts.push(`${res.data.created} دانش‌آموز جدید ثبت شد`);
+        if (res.data.updated > 0) parts.push(`${res.data.updated} دانش‌آموز به‌روزرسانی شد`);
+        toast.success(parts.length > 0 ? parts.join(" و ") : "عملیات انجام شد");
 
         if (res.data.errors.length === 0) {
           setTimeout(() => setOpen(false), 2000);
@@ -484,7 +487,7 @@ export default function BulkStudentUpload({
           <h3 className="mb-3 text-sm font-bold text-zinc-800">
             نتیجه ثبت گروهی
           </h3>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
             <div className="rounded-lg bg-blue-50 p-1 text-center">
               <div className="text-2xl font-bold text-blue-600">
                 {result.total}
@@ -495,7 +498,13 @@ export default function BulkStudentUpload({
               <div className="text-2xl font-bold text-emerald-600">
                 {result.created}
               </div>
-              <div className="text-xs text-emerald-700">موفق</div>
+              <div className="text-xs text-emerald-700">ثبت جدید</div>
+            </div>
+            <div className="rounded-lg bg-indigo-50 p-1 text-center">
+              <div className="text-2xl font-bold text-indigo-600">
+                {result.updated ?? 0}
+              </div>
+              <div className="text-xs text-indigo-700">به‌روزرسانی</div>
             </div>
             <div className="rounded-lg bg-rose-50 p-1 text-center">
               <div className="text-2xl font-bold text-rose-600">
