@@ -31,6 +31,7 @@ export type BankPickedQuestion = {
   chapter: string | null;
   subtitle: string | null;
   answerText: string | null;
+  answerHtml?: string | null;
 };
 
 const SCORE_OPTIONS = Array.from(

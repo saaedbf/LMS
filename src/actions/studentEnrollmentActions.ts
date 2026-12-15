@@ -233,7 +233,7 @@ async function migrateEnrollmentGradesToKlass(
       await tx.grade.update({
         where: { id: grade.id },
         data: {
-          gradePeriodLessonId: targetLesson.id,
+          gradePeriodLesson: { connect: { id: targetLesson.id } },
           lastEditedByUsername: username,
         },
       });

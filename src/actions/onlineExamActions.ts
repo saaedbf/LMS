@@ -33,6 +33,7 @@ type DesignQuestion = {
   correctOption: number | null;
   imageData?: string | null;
   answerText?: string | null;
+  answerHtml?: string | null;
   score: number;
 };
 
@@ -374,6 +375,7 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
         correctOption: q.correctOption,
         imageData: q.imageData,
         answerText: q.answerText,
+        answerHtml: q.answerHtml,
         score: q.score,
         order: q.order,
       })),
@@ -575,6 +577,7 @@ export async function saveOnlineExamDesign(
         correctOption: number | null;
         imageData: string | null;
         answerText: string | null;
+        answerHtml: string | null;
         score: number;
         order: number;
       }[];
@@ -670,6 +673,10 @@ export async function saveOnlineExamDesign(
           typeof q.answerText === "string" && q.answerText.trim().length > 0
             ? q.answerText.trim().slice(0, 20_000)
             : null;
+        const answerHtml =
+          typeof q.answerHtml === "string" && q.answerHtml.trim().length > 0
+            ? q.answerHtml.trim().slice(0, 2_000_000)
+            : null;
 
         if (imageData && imageData.length > 1_500_000) {
           throw new Error("حجم تصویر سوال بیش از حد مجاز است");
@@ -701,6 +708,7 @@ export async function saveOnlineExamDesign(
           correctOption,
           imageData,
           answerText,
+          answerHtml,
           score,
           order: index,
         };
@@ -1685,6 +1693,7 @@ export async function getStudentExamAnswersForGrading(
         correctOption: q.correctOption,
         imageData: q.imageData,
         answerText: q.answerText,
+        answerHtml: q.answerHtml,
         score: q.score,
         answer: a
           ? {
@@ -1891,6 +1900,7 @@ export async function getStudentExamReview(examId: string) {
           correctOption: q.correctOption,
           imageData: q.imageData,
           answerText: q.answerText,
+          answerHtml: q.answerHtml,
           score: q.score,
           lessonTitle: q.darsPayeReshteh.reshtehTadris.title,
           answer: a

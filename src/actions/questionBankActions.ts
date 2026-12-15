@@ -85,6 +85,7 @@ type ValidatedQuestion = {
   difficulty: QuestionDifficulty;
   imageData: string | null;
   answerText: string | null;
+  answerHtml: string | null;
 };
 
 function validateQuestion(
@@ -100,6 +101,7 @@ function validateQuestion(
     difficulty?: unknown;
     imageData?: unknown;
     answerText?: unknown;
+    answerHtml?: unknown;
   },
   options?: { allowMissingCorrect?: boolean },
 ): ValidatedQuestion {
@@ -117,6 +119,11 @@ function validateQuestion(
   }
   if (imageData && !/^data:image\//i.test(imageData)) {
     throw new Error("تصویر سوال باید به صورت Data URL باشد");
+  }
+
+  const answerHtml = cleanNullable(input.answerHtml);
+  if (answerHtml && answerHtml.length > 2_000_000) {
+    throw new Error("حجم پاسخ تشریحی بیش از حد مجاز است");
   }
 
   let optionsList: string[] | null = null;
@@ -159,6 +166,7 @@ function validateQuestion(
     difficulty,
     imageData,
     answerText: cleanNullable(input.answerText),
+    answerHtml,
   };
 }
 
@@ -308,6 +316,7 @@ export async function listQuestionBankItems(filters: QuestionBankFilters = {}) {
         subtitle: item.subtitle,
         imageData: item.imageData,
         answerText: item.answerText,
+        answerHtml: item.answerHtml,
         source: item.source,
         createdAt: item.createdAt.toISOString(),
         lessonId: item.darsPayeReshtehId,
@@ -401,6 +410,7 @@ export async function getQuestionBankForExamDesign(
         subtitle: item.subtitle,
         imageData: item.imageData,
         answerText: item.answerText,
+        answerHtml: item.answerHtml,
       })),
     });
   } catch (err) {
@@ -424,6 +434,7 @@ export type QuestionBankInput = {
   difficulty?: QuestionDifficulty;
   imageData?: string | null;
   answerText?: string | null;
+  answerHtml?: string | null;
 };
 
 export async function createQuestionBankItem(input: QuestionBankInput) {
@@ -448,6 +459,7 @@ export async function createQuestionBankItem(input: QuestionBankInput) {
         difficulty: validated.difficulty,
         imageData: validated.imageData,
         answerText: validated.answerText,
+        answerHtml: validated.answerHtml,
         source: "manual",
         createdByUsername: master.username,
       },
@@ -472,7 +484,7 @@ export async function updateQuestionBankItem(
   try {
     const existing = await prisma.questionBankItem.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, answerText: true },
     });
     if (!existing) return error("سوال یافت نشد");
 
@@ -480,11 +492,14 @@ export async function updateQuestionBankItem(
     const lesson = await resolveLesson(validated.darsPayeReshtehId);
     if (!lesson) return error("درس انتخابی یافت نشد");
 
+    const answerTextChanged =
+      (validated.answerText ?? null) !== (existing.answerText ?? null);
+
     await prisma.questionBankItem.update({
       where: { id },
       data: {
-        darsPayeReshtehId: validated.darsPayeReshtehId,
-        payeId: lesson.payeId,
+        darsPayeReshteh: { connect: { id: validated.darsPayeReshtehId } },
+        paye: { connect: { id: lesson.payeId } },
         chapter: validated.chapter,
         subtitle: validated.subtitle,
         type: validated.type,
@@ -494,6 +509,11 @@ export async function updateQuestionBankItem(
         difficulty: validated.difficulty,
         imageData: validated.imageData,
         answerText: validated.answerText,
+        ...(input.answerHtml !== undefined
+          ? { answerHtml: validated.answerHtml }
+          : answerTextChanged
+            ? { answerHtml: null }
+            : {}),
       },
     });
 
@@ -520,6 +540,37 @@ export async function deleteQuestionBankItem(id: string) {
   } catch (err) {
     console.error("deleteQuestionBankItem error:", err);
     return error("خطا در حذف سوال");
+  }
+}
+
+export async function deleteQuestionBankItems(ids: string[]) {
+  const master = await requireMaster();
+  if (!master) return error("شما دسترسی لازم را ندارید");
+
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter(Boolean),
+    ),
+  );
+  if (uniqueIds.length === 0) {
+    return error("سوالی برای حذف انتخاب نشده است");
+  }
+  if (uniqueIds.length > 200) {
+    return error("تعداد سوالات انتخابی بیش از حد مجاز است");
+  }
+
+  try {
+    const result = await prisma.questionBankItem.updateMany({
+      where: { id: { in: uniqueIds }, isActive: true },
+      data: { isActive: false },
+    });
+    revalidatePath(QUESTION_BANK_ROUTE);
+    return success({ count: result.count });
+  } catch (err) {
+    console.error("deleteQuestionBankItems error:", err);
+    return error("خطا در حذف گروهی سوالات");
   }
 }
 
@@ -562,9 +613,7 @@ export async function importQuestionBankFromHtml(input: {
 
     for (const q of parsed.questions) {
       const sourceRef = `${input.darsPayeReshtehId}:${q.sourceRef}`;
-      const data = {
-        darsPayeReshtehId: input.darsPayeReshtehId,
-        payeId: lesson.payeId,
+      const commonData = {
         chapter: overrideChapter ?? q.chapter ?? parsed.detectedChapter,
         subtitle:
           overrideSubtitle ?? q.subtitle ?? parsed.detectedSubtitle,
@@ -575,6 +624,7 @@ export async function importQuestionBankFromHtml(input: {
         difficulty: q.difficulty,
         imageData: q.imageData,
         answerText: q.answerText,
+        answerHtml: q.answerHtml,
         source: "monta",
         sourceRef,
         createdByUsername: master.username,
@@ -590,11 +640,22 @@ export async function importQuestionBankFromHtml(input: {
       if (existing) {
         await prisma.questionBankItem.update({
           where: { id: existing.id },
-          data: { ...data, isActive: true },
+          data: {
+            ...commonData,
+            darsPayeReshteh: { connect: { id: input.darsPayeReshtehId } },
+            paye: { connect: { id: lesson.payeId } },
+            isActive: true,
+          },
         });
         updated += 1;
       } else {
-        await prisma.questionBankItem.create({ data });
+        await prisma.questionBankItem.create({
+          data: {
+            ...commonData,
+            darsPayeReshtehId: input.darsPayeReshtehId,
+            payeId: lesson.payeId,
+          },
+        });
         created += 1;
       }
     }
@@ -684,8 +745,8 @@ export async function bulkCreateQuestionBankItems(input: {
               source_sourceRef: { source, sourceRef },
             },
             update: {
-              darsPayeReshtehId: validated.darsPayeReshtehId,
-              payeId: lesson.payeId,
+              darsPayeReshteh: { connect: { id: validated.darsPayeReshtehId } },
+              paye: { connect: { id: lesson.payeId } },
               chapter: validated.chapter,
               subtitle: validated.subtitle,
               type: validated.type,

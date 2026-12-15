@@ -162,3 +162,44 @@ export function isolateMathRuns(input: string) {
     return `${before}${LRI}${core}${PDI}${after}`;
   });
 }
+
+export type MathTextSegment =
+  | { type: "text"; value: string }
+  | { type: "math"; value: string };
+
+/**
+ * تقسیم متن به قطعات فارسی و قطعات ریاضی/لاتین. برای گروه‌بندی یک عبارت
+ * ریاضی چندتکه (مثل «کسر + کسر = عدد») در یک ایزوله واحد استفاده می‌شود.
+ */
+export function splitMathRuns(input: string): MathTextSegment[] {
+  if (!input) return [];
+
+  const segments: MathTextSegment[] = [];
+  const re = new RegExp(MATH_RUN_RE.source, "g");
+  let lastIndex = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = re.exec(input))) {
+    const run = m[0];
+    if (!MEANINGFUL_RE.test(run)) continue;
+
+    const core = run.replace(EDGE_PUNCTUATION_RE, "");
+    if (!core || !MEANINGFUL_RE.test(core)) continue;
+
+    const coreStartInRun = run.indexOf(core);
+    const coreStart = m.index + coreStartInRun;
+    const coreEnd = coreStart + core.length;
+
+    if (coreStart > lastIndex) {
+      segments.push({ type: "text", value: input.slice(lastIndex, coreStart) });
+    }
+    segments.push({ type: "math", value: core });
+    lastIndex = coreEnd;
+  }
+
+  if (lastIndex < input.length) {
+    segments.push({ type: "text", value: input.slice(lastIndex) });
+  }
+
+  return segments;
+}

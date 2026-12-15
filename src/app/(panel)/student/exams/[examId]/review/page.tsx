@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { getStudentExamReview } from "@/actions/onlineExamActions";
 import MathText from "@/components/widgets/MathText";
+import RichAnswer from "@/components/widgets/RichAnswer";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 import {
   QUESTION_TYPE_LABELS,
@@ -220,15 +221,17 @@ export default async function StudentExamReviewPage({ params }: Props) {
                     </div>
                   )}
 
-                  {q.answerText && (
+                  {(q.answerText || q.answerHtml) && (
                     <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
                       <div className="mb-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
                         <BookOpen size={12} />
                         پاسخ تشریحی
                       </div>
-                      <p className="whitespace-pre-wrap text-sm leading-7 text-zinc-800">
-                        <MathText text={q.answerText} />
-                      </p>
+                      <RichAnswer
+                        html={q.answerHtml}
+                        text={q.answerText}
+                        className="text-sm text-zinc-800"
+                      />
                     </div>
                   )}
                 </div>

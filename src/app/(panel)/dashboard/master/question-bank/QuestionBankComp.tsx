@@ -21,6 +21,7 @@ import TitlePage from "@/components/widgets/TitlePage";
 import BackButton from "@/components/widgets/Elements/BackButton";
 import {
   deleteQuestionBankItem,
+  deleteQuestionBankItems,
   listQuestionBankItems,
 } from "@/actions/questionBankActions";
 import {
@@ -31,6 +32,7 @@ import {
   type QuestionTypeValue,
 } from "@/lib/questionBank/constants";
 import MathText from "@/components/widgets/MathText";
+import RichAnswer from "@/components/widgets/RichAnswer";
 import type { BankItem, QuestionBankMeta } from "./types";
 import QuestionBankForm from "./QuestionBankForm";
 import QuestionBankImport from "./QuestionBankImport";
@@ -74,6 +76,8 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
   const [editingItem, setEditingItem] = useState<BankItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BankItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const lessonsForPaye = useMemo(() => {
     if (!draftFilters.payeId) return meta.lessons;
@@ -137,9 +141,7 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
     setDraftFilters((prev) => {
       const stillValid =
         !payeId ||
-        meta.lessons.some(
-          (l) => l.id === prev.lessonId && l.payeId === payeId,
-        );
+        meta.lessons.some((l) => l.id === prev.lessonId && l.payeId === payeId);
       return {
         ...prev,
         payeId,
@@ -164,6 +166,32 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
       toast.error(err?.message || "خطا در حذف سوال");
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (items.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      const res = await deleteQuestionBankItems(items.map((item) => item.id));
+      if (res.status === "error") {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        `${res.data.count.toLocaleString("fa-IR")} سوال از این صفحه حذف شد.`,
+      );
+      setBulkDeleteOpen(false);
+      const nextTotal = Math.max(0, total - res.data.count);
+      const nextPage = Math.min(
+        page,
+        Math.max(1, Math.ceil(nextTotal / PAGE_SIZE)),
+      );
+      load(nextPage, appliedFilters);
+    } catch (err: any) {
+      toast.error(err?.message || "خطا در حذف گروهی سوالات");
+    } finally {
+      setBulkDeleting(false);
     }
   }
 
@@ -425,6 +453,16 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                 <RefreshCw size={13} />
                 به‌روزرسانی
               </button>
+              <button
+                type="button"
+                onClick={() => setBulkDeleteOpen(true)}
+                disabled={loading || items.length === 0}
+                className="inline-flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                title="حذف همه سوالات نمایش‌داده‌شده در این صفحه"
+              >
+                <Trash2 size={13} />
+                حذف سوالات این صفحه ({items.length.toLocaleString("fa-IR")})
+              </button>
               <span className="mr-auto text-xs text-zinc-500">
                 {total.toLocaleString("fa-IR")} سوال
               </span>
@@ -547,14 +585,16 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                     )}
                   </div>
 
-                  {item.answerText && (
+                  {(item.answerText || item.answerHtml) && (
                     <details className="mt-2 rounded-lg border border-fuchsia-100 bg-fuchsia-50/50 p-2 text-xs text-zinc-700">
                       <summary className="cursor-pointer select-none font-medium text-fuchsia-700">
                         پاسخ تشریحی
                       </summary>
-                      <div className="mt-1 whitespace-pre-wrap leading-6">
-                        <MathText text={item.answerText} />
-                      </div>
+                      <RichAnswer
+                        html={item.answerHtml}
+                        text={item.answerText}
+                        className="mt-1 text-xs"
+                      />
                     </details>
                   )}
 
@@ -612,9 +652,9 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
           )}
 
           <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-6 text-zinc-600">
-            سوالات این بانک بر اساس «درس دقیق» ذخیره می‌شوند؛ هنگام طراحی
-            آزمون آنلاین، فقط سوالات همان درس قابل انتخاب است. فیلتر فصل و سطح
-            دشواری هم در طراحی آزمون در دسترس است.
+            سوالات این بانک بر اساس «درس دقیق» ذخیره می‌شوند؛ هنگام طراحی آزمون
+            آنلاین، فقط سوالات همان درس قابل انتخاب است. فیلتر فصل و سطح دشواری
+            هم در طراحی آزمون در دسترس است.
           </div>
         </>
       )}
@@ -659,6 +699,52 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
               >
                 {deleting && <Loader2 size={13} className="animate-spin" />}
                 حذف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {bulkDeleteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center gap-2 text-rose-700">
+              <Trash2 size={18} />
+              <h3 className="text-sm font-bold">
+                حذف گروهی سوالات این صفحه
+              </h3>
+            </div>
+            <p className="mt-3 text-xs leading-6 text-zinc-700">
+              همهٔ{" "}
+              <strong className="text-rose-700">
+                {items.length.toLocaleString("fa-IR")} سوال
+              </strong>{" "}
+              نمایش‌داده‌شده در صفحهٔ {page.toLocaleString("fa-IR")} از بانک
+              سوال حذف می‌شوند.
+            </p>
+            <p className="mt-2 text-[11px] leading-6 text-rose-600">
+              این سوالات از لیست بانک حذف می‌شوند؛ آزمون‌های قبلی تغییری
+              نمی‌کنند و این عملیات قابل بازگشت نیست.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBulkDeleteOpen(false)}
+                disabled={bulkDeleting}
+                className="rounded-lg border border-zinc-300 px-4 py-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                disabled={bulkDeleting || items.length === 0}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {bulkDeleting && (
+                  <Loader2 size={13} className="animate-spin" />
+                )}
+                حذف {items.length.toLocaleString("fa-IR")} سوال
               </button>
             </div>
           </div>

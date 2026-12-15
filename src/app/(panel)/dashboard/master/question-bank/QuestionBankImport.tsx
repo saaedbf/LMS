@@ -11,6 +11,7 @@ import {
   FileText,
   Loader2,
   Upload,
+  X,
 } from "lucide-react";
 import {
   bulkCreateQuestionBankItems,
@@ -35,6 +36,22 @@ type HtmlImportResult = {
     subtitle: string | null;
   };
 };
+
+type HtmlImportFileResult = HtmlImportResult & {
+  fileName: string;
+  error?: string;
+};
+
+const MAX_HTML_FILE_SIZE = 12 * 1024 * 1024;
+
+function formatFileSize(bytes: number) {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toLocaleString("fa-IR", {
+      maximumFractionDigits: 1,
+    })} مگابایت`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString("fa-IR")} کیلوبایت`;
+}
 
 type ExcelRow = QuestionBankBulkRow & {
   _rowNumber: number;
@@ -71,9 +88,14 @@ export default function QuestionBankImport({
   const [chapter, setChapter] = useState("");
   const [subtitle, setSubtitle] = useState("");
 
-  const [htmlFile, setHtmlFile] = useState<File | null>(null);
+  const [htmlFiles, setHtmlFiles] = useState<File[]>([]);
   const [importingHtml, setImportingHtml] = useState(false);
-  const [htmlResult, setHtmlResult] = useState<HtmlImportResult | null>(null);
+  const [htmlProgress, setHtmlProgress] = useState<{
+    current: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
+  const [htmlResults, setHtmlResults] = useState<HtmlImportFileResult[]>([]);
 
   const [excelFileName, setExcelFileName] = useState("");
   const [excelRows, setExcelRows] = useState<ExcelRow[]>([]);
@@ -95,43 +117,129 @@ export default function QuestionBankImport({
     setLessonId(first?.id ?? "");
   }
 
+  function handleHtmlFilesSelect(fileList: FileList | null) {
+    const selected = fileList ? Array.from(fileList) : [];
+    if (selected.length === 0) return;
+
+    const valid = selected.filter((file) => file.size <= MAX_HTML_FILE_SIZE);
+    const oversized = selected.length - valid.length;
+    if (oversized > 0) {
+      toast.error(
+        `${oversized.toLocaleString("fa-IR")} فایل بزرگ‌تر از ۱۲ مگابایت است و اضافه نشد.`,
+      );
+    }
+    if (valid.length === 0) return;
+
+    setHtmlFiles((prev) => {
+      const seen = new Set(
+        prev.map((file) => `${file.name}:${file.size}:${file.lastModified}`),
+      );
+      const next = [...prev];
+      for (const file of valid) {
+        const key = `${file.name}:${file.size}:${file.lastModified}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        next.push(file);
+      }
+      return next;
+    });
+    setHtmlResults([]);
+  }
+
+  function removeHtmlFile(index: number) {
+    setHtmlFiles((prev) => prev.filter((_, i) => i !== index));
+  }
+
   async function handleHtmlImport() {
     if (!lessonId) {
       toast.error("ابتدا درس مقصد را انتخاب کنید.");
       return;
     }
-    if (!htmlFile) {
-      toast.error("فایل HTML را انتخاب کنید.");
-      return;
-    }
-    if (htmlFile.size > 12 * 1024 * 1024) {
-      toast.error("حجم فایل HTML باید کمتر از ۱۲ مگابایت باشد.");
+    if (htmlFiles.length === 0) {
+      toast.error("حداقل یک فایل HTML انتخاب کنید.");
       return;
     }
 
+    const files = [...htmlFiles];
     setImportingHtml(true);
-    setHtmlResult(null);
+    setHtmlResults([]);
+    setHtmlProgress({
+      current: 1,
+      total: files.length,
+      fileName: files[0].name,
+    });
+
+    const outcomes: HtmlImportFileResult[] = [];
     try {
-      const html = await htmlFile.text();
-      const res = await importQuestionBankFromHtml({
-        html,
-        darsPayeReshtehId: lessonId,
-        chapter: chapter.trim() || null,
-        subtitle: subtitle.trim() || null,
-      });
-      if (res.status === "error") {
-        toast.error(res.error);
-        return;
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        setHtmlProgress({
+          current: i + 1,
+          total: files.length,
+          fileName: file.name,
+        });
+
+        try {
+          const html = await file.text();
+          const res = await importQuestionBankFromHtml({
+            html,
+            darsPayeReshtehId: lessonId,
+            chapter: chapter.trim() || null,
+            subtitle: subtitle.trim() || null,
+          });
+
+          if (res.status === "error") {
+            outcomes.push({
+              fileName: file.name,
+              created: 0,
+              updated: 0,
+              total: 0,
+              warnings: [],
+              detected: { lessonTitle: null, chapter: null, subtitle: null },
+              error: res.error,
+            });
+          } else {
+            outcomes.push({
+              fileName: file.name,
+              ...(res.data as HtmlImportResult),
+            });
+          }
+        } catch (err: any) {
+          outcomes.push({
+            fileName: file.name,
+            created: 0,
+            updated: 0,
+            total: 0,
+            warnings: [],
+            detected: { lessonTitle: null, chapter: null, subtitle: null },
+            error: err?.message || "خطا در خواندن یا ثبت فایل HTML",
+          });
+        }
+
+        setHtmlResults([...outcomes]);
       }
-      setHtmlResult(res.data as HtmlImportResult);
-      toast.success(
-        `${res.data.created} سوال جدید ثبت و ${res.data.updated} سوال به‌روزرسانی شد.`,
-      );
-      onImported();
-    } catch (err: any) {
-      toast.error(err?.message || "خطا در خواندن یا ثبت فایل HTML");
+
+      const successCount = outcomes.filter((o) => !o.error).length;
+      const failureCount = outcomes.length - successCount;
+      const created = outcomes.reduce((sum, o) => sum + o.created, 0);
+      const updated = outcomes.reduce((sum, o) => sum + o.updated, 0);
+
+      if (failureCount > 0) {
+        toast.error(
+          `${failureCount.toLocaleString("fa-IR")} فایل ناموفق بود؛ جزئیات در نتایج پایین نمایش داده شده است.`,
+        );
+      }
+      if (successCount > 0) {
+        toast.success(
+          `${created.toLocaleString("fa-IR")} سوال جدید ثبت و ${updated.toLocaleString(
+            "fa-IR",
+          )} سوال به‌روزرسانی شد.`,
+        );
+        onImported();
+      }
     } finally {
       setImportingHtml(false);
+      setHtmlProgress(null);
     }
   }
 
@@ -327,6 +435,12 @@ export default function QuestionBankImport({
   const okExcelRows = excelRows.filter((r) => !r._error).length;
   const badExcelRows = excelRows.length - okExcelRows;
 
+  const htmlSuccessCount = htmlResults.filter((r) => !r.error).length;
+  const htmlFailureCount = htmlResults.length - htmlSuccessCount;
+  const htmlCreatedSum = htmlResults.reduce((sum, r) => sum + r.created, 0);
+  const htmlUpdatedSum = htmlResults.reduce((sum, r) => sum + r.updated, 0);
+  const htmlTotalSum = htmlResults.reduce((sum, r) => sum + r.total, 0);
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
@@ -397,13 +511,12 @@ export default function QuestionBankImport({
       {tab === "html" && (
         <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-6 text-blue-800">
-            فایل ذخیره‌شده صفحه «ساخت آزمون با بانک سوال» در مونتا را انتخاب
-            کنید. متن سوال، گزینه‌ها، گزینه صحیح، سطح دشواری، شکل سوال و پاسخ
-            تشریحی (در صورت وجود) استخراج می‌شود. فقط سوالات موجود در همان صفحه
-            ذخیره‌شده
-            (مثلاً ۳۰ سوال) وارد می‌شوند؛ برای سوالات بیشتر، صفحه بعدی را هم
-            ذخیره و دوباره وارد کنید. پیشنهاد می‌شود قبل از ثبت نهایی، لیست
-            سوالات را بررسی کنید.
+            فایل‌های ذخیره‌شده صفحه «ساخت آزمون با بانک سوال» در مونتا را
+            انتخاب کنید. متن سوال، گزینه‌ها، گزینه صحیح، سطح دشواری، شکل سوال و
+            پاسخ تشریحی (در صورت وجود) استخراج می‌شود. می‌توانید هم‌زمان{" "}
+            <strong>چند فایل</strong> (مثلاً صفحه‌های مختلف یک فصل) انتخاب کنید
+            تا همه به‌صورت یک‌جا و پشت سر هم وارد شوند. پیشنهاد می‌شود قبل از
+            ثبت نهایی، لیست سوالات را بررسی کنید.
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -433,23 +546,61 @@ export default function QuestionBankImport({
           <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 p-6 text-center hover:border-fuchsia-400 hover:bg-fuchsia-50/40">
             <Upload size={24} className="text-fuchsia-600" />
             <span className="text-sm font-medium text-zinc-700">
-              {htmlFile ? htmlFile.name : "انتخاب فایل HTML"}
+              {htmlFiles.length > 0
+                ? `${htmlFiles.length.toLocaleString("fa-IR")} فایل HTML انتخاب شد`
+                : "انتخاب فایل‌های HTML (یک یا چند فایل)"}
             </span>
             <span className="text-[11px] text-zinc-500">
-              فرمت‌های .htm و .html — حداکثر ۱۲ مگابایت
+              فرمت‌های .htm و .html — حداکثر ۱۲ مگابایت برای هر فایل
             </span>
             <input
               type="file"
+              multiple
               accept=".html,.htm,text/html"
               className="hidden"
-              onChange={(e) => setHtmlFile(e.target.files?.[0] ?? null)}
+              disabled={importingHtml}
+              onChange={(e) => {
+                handleHtmlFilesSelect(e.target.files);
+                e.target.value = "";
+              }}
             />
           </label>
+
+          {htmlFiles.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5">
+              {htmlFiles.map((file, index) => (
+                <div
+                  key={`${file.name}:${file.size}:${file.lastModified}:${index}`}
+                  className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs shadow-sm"
+                >
+                  <FileText size={13} className="flex-none text-fuchsia-600" />
+                  <span
+                    className="min-w-0 flex-1 truncate text-zinc-700"
+                    title={file.name}
+                  >
+                    {file.name}
+                  </span>
+                  <span className="flex-none text-[10px] text-zinc-400">
+                    {formatFileSize(file.size)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={importingHtml}
+                    onClick={() => removeHtmlFile(index)}
+                    className="flex-none rounded p-0.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                    title="حذف از لیست"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <button
             type="button"
             onClick={handleHtmlImport}
-            disabled={importingHtml || !htmlFile || !lessonId}
+            disabled={importingHtml || htmlFiles.length === 0 || !lessonId}
             className="inline-flex items-center gap-2 rounded-lg bg-fuchsia-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-fuchsia-700 disabled:opacity-60"
           >
             {importingHtml ? (
@@ -457,31 +608,91 @@ export default function QuestionBankImport({
             ) : (
               <Upload size={16} />
             )}
-            {importingHtml ? "در حال استخراج و ثبت..." : "استخراج و ثبت سوالات"}
+            {importingHtml
+              ? htmlProgress
+                ? `در حال پردازش فایل ${htmlProgress.current.toLocaleString(
+                    "fa-IR",
+                  )} از ${htmlProgress.total.toLocaleString("fa-IR")}: ${
+                    htmlProgress.fileName
+                  }`
+                : "در حال استخراج و ثبت..."
+              : htmlFiles.length > 1
+                ? `استخراج و ثبت ${htmlFiles.length.toLocaleString("fa-IR")} فایل`
+                : "استخراج و ثبت سوالات"}
           </button>
 
-          {htmlResult && (
-            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-              <div className="flex items-center gap-2 font-bold">
+          {htmlResults.length > 0 && (
+            <div
+              className={`space-y-2 rounded-xl border p-3 text-xs ${
+                htmlFailureCount > 0
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 font-bold">
                 <CheckCircle2 size={15} />
-                {htmlResult.created} سوال جدید و {htmlResult.updated} سوال
-                به‌روزرسانی شد (از {htmlResult.total} سوال استخراج‌شده).
+                {htmlSuccessCount > 0 ? (
+                  <span>
+                    {htmlCreatedSum.toLocaleString("fa-IR")} سوال جدید و{" "}
+                    {htmlUpdatedSum.toLocaleString("fa-IR")} سوال به‌روزرسانی شد
+                    (از {htmlTotalSum.toLocaleString("fa-IR")} سوال استخراج‌شده
+                    در {htmlSuccessCount.toLocaleString("fa-IR")} فایل).
+                  </span>
+                ) : (
+                  <span>هیچ فایلی با موفقیت وارد نشد.</span>
+                )}
+                {htmlFailureCount > 0 && (
+                  <span className="text-rose-700">
+                    {htmlFailureCount.toLocaleString("fa-IR")} فایل ناموفق
+                  </span>
+                )}
               </div>
-              {htmlResult.detected.chapter && (
-                <div>فصل تشخیص‌داده‌شده: {htmlResult.detected.chapter}</div>
-              )}
-              {htmlResult.detected.subtitle && (
-                <div>
-                  زیرعنوان تشخیص‌داده‌شده: {htmlResult.detected.subtitle}
-                </div>
-              )}
-              {htmlResult.warnings.length > 0 && (
-                <ul className="list-disc space-y-1 pr-4 text-amber-800">
-                  {htmlResult.warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
-                  ))}
-                </ul>
-              )}
+
+              <div className="space-y-2">
+                {htmlResults.map((result, index) => (
+                  <div
+                    key={`${result.fileName}:${index}`}
+                    className={`rounded-lg border p-2 ${
+                      result.error
+                        ? "border-rose-200 bg-rose-50 text-rose-800"
+                        : "border-emerald-200/70 bg-white/60 text-zinc-700"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2 font-medium">
+                      <FileText size={13} className="flex-none" />
+                      <span className="min-w-0 break-all font-bold">
+                        {result.fileName}
+                      </span>
+                      {result.error ? (
+                        <span className="text-rose-700">{result.error}</span>
+                      ) : (
+                        <span className="text-emerald-700">
+                          {result.created.toLocaleString("fa-IR")} جدید،{" "}
+                          {result.updated.toLocaleString("fa-IR")} به‌روزرسانی
+                          از {result.total.toLocaleString("fa-IR")} سوال
+                        </span>
+                      )}
+                    </div>
+                    {!result.error && result.detected.chapter && (
+                      <div className="mt-1 text-[11px] text-zinc-500">
+                        فصل تشخیص‌داده‌شده: {result.detected.chapter}
+                      </div>
+                    )}
+                    {!result.error && result.detected.subtitle && (
+                      <div className="mt-0.5 text-[11px] text-zinc-500">
+                        زیرعنوان تشخیص‌داده‌شده: {result.detected.subtitle}
+                      </div>
+                    )}
+                    {!result.error && result.warnings.length > 0 && (
+                      <ul className="mt-1 list-disc space-y-1 pr-4 text-amber-800">
+                        {result.warnings.map((w, i) => (
+                          <li key={i}>{w}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

@@ -22,6 +22,7 @@ import {
   gradeOnlineExamAnswer,
 } from "@/actions/onlineExamActions";
 import MathText from "@/components/widgets/MathText";
+import RichAnswer from "@/components/widgets/RichAnswer";
 
 type QType = "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";
 
@@ -73,6 +74,7 @@ type GradeQuestion = {
   correctOption: number | null;
   imageData?: string | null;
   answerText?: string | null;
+  answerHtml?: string | null;
   score: number;
   answer: StudentAnswer | null;
 };
@@ -564,14 +566,16 @@ export default function TeacherExamGrader({
                     )}
                   </div>
 
-                  {question.answerText && (
+                  {(question.answerText || question.answerHtml) && (
                     <details className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
                       <summary className="cursor-pointer select-none font-bold text-emerald-700">
                         پاسخ تشریحی مرجع
                       </summary>
-                      <div className="mt-1 whitespace-pre-wrap leading-6">
-                        <MathText text={question.answerText} />
-                      </div>
+                      <RichAnswer
+                        html={question.answerHtml}
+                        text={question.answerText}
+                        className="mt-1 text-xs"
+                      />
                     </details>
                   )}
 

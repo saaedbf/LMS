@@ -1,7 +1,12 @@
 // Parser برای فایل HTML ذخیره‌شده از بانک سوال مونتا (SingleFile)
 // این فایل فقط در سمت سرور استفاده می‌شود.
 
-import { fractionToText } from "./formatMathText";
+import {
+  fractionToText,
+  isolateMathRuns,
+  parseMathNodes,
+  type MathDisplayNode,
+} from "./formatMathText";
 
 export type ParsedDifficulty = "EASY" | "MEDIUM" | "HARD";
 
@@ -16,6 +21,7 @@ export type ParsedBankQuestion = {
   lessonTitle: string | null;
   imageData: string | null;
   answerText: string | null;
+  answerHtml: string | null;
 };
 
 export type MontaParseResult = {
@@ -506,11 +512,10 @@ function findDivEnd(html: string, contentStart: number) {
 }
 
 /**
- * استخراج پاسخ تشریحی/توضیح پاسخ از بخش «answer» مونتا.
- * این بخش شامل توضیح راه‌حل یا پاسخ تشریحی سوال است و برای نمایش
- * به دانش‌آموز پس از آزمون ذخیره می‌شود.
+ * پیدا کردن HTML داخلی بخش «answer» مونتا.
+ * این بخش شامل توضیح راه‌حل یا پاسخ تشریحی سوال است.
  */
-function extractAnswerText(block: string) {
+function findAnswerInner(block: string) {
   const answerIdMatch = block.match(
     /<div[^>]*\bid=["']?answer\d+["']?[^>]*>/i,
   );
@@ -534,12 +539,468 @@ function extractAnswerText(block: string) {
 
     const innerStart = m.index + tag.length;
     const innerEnd = findDivEnd(block, innerStart);
-    const inner = block.slice(innerStart, innerEnd);
-    const text = cleanupText(stripTags(replaceFormulaSpans(inner))).trim();
-    return text.length > 0 ? text : null;
+    return block.slice(innerStart, innerEnd);
   }
 
   return null;
+}
+
+/**
+ * استخراج متن ساده پاسخ تشریحی (برای جستجو و نمایش ساده).
+ */
+function extractAnswerText(block: string) {
+  const inner = findAnswerInner(block);
+  if (!inner) return null;
+  const text = cleanupText(stripTags(replaceFormulaSpans(inner))).trim();
+  return text.length > 0 ? text : null;
+}
+
+/**
+ * استخراج پاسخ تشریحی غنی به شکل HTML امن و خوانا.
+ * تصاویر (Data URL)، جدول‌ها و کسرهای واقعی حفظ می‌شوند.
+ */
+function extractAnswerHtml(block: string) {
+  const inner = findAnswerInner(block);
+  if (!inner) return null;
+  const html = montaAnswerToHtml(inner);
+  return html.length > 0 ? html : null;
+}
+
+// ==========================================
+// تبدیل پاسخ تشریحی مونتا به HTML امن
+// ==========================================
+
+const MATH_PLACEHOLDER_PREFIX = "\u0001MATH";
+
+function escapeHtmlText(value: string) {
+  return value.replace(/</g, "&lt;");
+}
+
+function escapeHtmlAttr(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderMathNodes(nodes: MathDisplayNode[]): string {
+  return nodes
+    .map((node) => {
+      if (node.type === "text") {
+        return escapeHtmlText(isolateMathRuns(node.value));
+      }
+      return `<span class="monta-mfrac" dir="ltr"><span class="monta-mnum">${renderMathNodes(
+        node.numerator,
+      )}</span><span class="monta-mden">${renderMathNodes(
+        node.denominator,
+      )}</span></span>`;
+    })
+    .join("");
+}
+
+/**
+ * تقسیم محتوای TeX در سطح بالا (با احترام به آکولادها و کاراکترهای escape).
+ */
+function splitTexTopLevel(source: string, kind: "row" | "cell") {
+  const parts: string[] = [];
+  let buffer = "";
+  let depth = 0;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+
+    if (ch === "\\") {
+      if (kind === "row" && depth === 0 && source[i + 1] === "\\") {
+        parts.push(buffer);
+        buffer = "";
+        i += 2;
+        const optional = /^\s*\[[^\]]*\]/.exec(source.slice(i));
+        if (optional) i += optional[0].length;
+        continue;
+      }
+      buffer += ch;
+      if (i + 1 < source.length) {
+        buffer += source[i + 1];
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "{") depth += 1;
+    else if (ch === "}") depth = Math.max(0, depth - 1);
+    else if (kind === "cell" && depth === 0 && ch === "&") {
+      parts.push(buffer);
+      buffer = "";
+      i += 1;
+      continue;
+    }
+
+    buffer += ch;
+    i += 1;
+  }
+
+  parts.push(buffer);
+  return parts;
+}
+
+/**
+ * تبدیل array/matrix در TeX به جدول HTML واقعی (مثل جدول‌های مونتا).
+ */
+function texArrayToAnswerHtml(source: string): string | null {
+  const beginRe = /\\(begin)\{(array|matrix|tabular)\}(\s*\{[^{}]*\})?/;
+  const match = beginRe.exec(source);
+  if (!match) return null;
+
+  const env = match[2];
+  const spec = match[3] ?? "";
+  const bodyStart = match.index + match[0].length;
+
+  const tokenRe = new RegExp(`\\\\(begin|end)\\{${env}\\}`, "g");
+  tokenRe.lastIndex = bodyStart;
+  let depth = 1;
+  let endStart = -1;
+  let endEnd = -1;
+  let token: RegExpExecArray | null;
+  while ((token = tokenRe.exec(source))) {
+    if (token[1] === "begin") depth += 1;
+    else {
+      depth -= 1;
+      if (depth === 0) {
+        endStart = token.index;
+        endEnd = token.index + token[0].length;
+        break;
+      }
+    }
+  }
+  if (endStart === -1) return null;
+
+  const before = source.slice(0, match.index);
+  const body = source.slice(bodyStart, endStart);
+  const after = source.slice(endEnd);
+
+  // ماتریس‌های تک‌سلولی فقط برای چیدمان برچسب هستند؛ به جدول تبدیل نمی‌شوند.
+  if (!/[&]|\\\\|\\hline\b/.test(body)) return null;
+
+  const rows = splitTexTopLevel(body, "row")
+    .map((row) =>
+      splitTexTopLevel(row, "cell").map((cell) =>
+        cell.replace(/\\hline\b/g, " ").trim(),
+      ),
+    )
+    .filter((cells) => cells.some((cell) => cell.length > 0));
+
+  const columnCount = Math.max(1, ...rows.map((cells) => cells.length));
+  const bordered = /\|/.test(spec) || /\\hline\b/.test(body);
+
+  const rowsHtml = rows
+    .map((cells) => {
+      const cellsHtml: string[] = [];
+      for (let index = 0; index < columnCount; index += 1) {
+        cellsHtml.push(
+          `<td dir="auto">${texToAnswerHtml(cells[index] ?? "")}</td>`,
+        );
+      }
+      return `<tr>${cellsHtml.join("")}</tr>`;
+    })
+    .join("");
+
+  const beforeHtml = texToAnswerHtml(before);
+  const afterHtml = texToAnswerHtml(after);
+
+  return `${beforeHtml}<table class="monta-math-table${
+    bordered ? " monta-math-table-bordered" : ""
+  }" dir="ltr"><tbody>${rowsHtml}</tbody></table>${afterHtml}`;
+}
+
+function texToAnswerHtml(tex: string): string {
+  const source = decodeEntities(tex).trim();
+  if (!source) return "";
+
+  const table = texArrayToAnswerHtml(source);
+  if (table !== null) return table;
+
+  return renderMathNodes(parseMathNodes(mathToText(source)));
+}
+
+/**
+ * جایگزینی هر span فرمول با یک HTML آماده (کسر و جهت‌دهی صحیح).
+ * از placeholder استفاده می‌کنیم تا پاک‌سازی HTML به خروجی ریاضی دست نزند.
+ */
+function replaceFormulaSpansWithMathPlaceholders(
+  html: string,
+  blocks: string[],
+) {
+  const openRe = /<span\b[^>]*>/gi;
+  const ranges: { start: number; end: number; placeholder: string }[] = [];
+  let m: RegExpExecArray | null;
+
+  while ((m = openRe.exec(html))) {
+    const tag = m[0];
+    const classMatch = tag.match(
+      /\bclass=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    const cls = classMatch
+      ? classMatch[1] || classMatch[2] || classMatch[3] || ""
+      : "";
+    if (!/(^|\s)formula(\s|$)/i.test(cls)) continue;
+
+    const tagEnd = html.indexOf(">", m.index);
+    if (tagEnd === -1) continue;
+    const end = findSpanEnd(html, tagEnd + 1);
+    const formulaHtml = html.slice(m.index, end);
+
+    const annotation = formulaHtml.match(
+      /<annotation[^>]*>([\s\S]*?)<\/annotation>/i,
+    );
+    let rendered = annotation ? texToAnswerHtml(annotation[1]) : "";
+
+    if (!rendered) {
+      rendered = escapeHtmlText(
+        stripTags(
+          formulaHtml.replace(
+            /<span\s+class=["']?katex-html["']?[\s\S]*$/i,
+            "",
+          ),
+        ).replace(/\s+/g, " ").trim(),
+      );
+    }
+
+    // کل یک فرمول باید در یک بلوک چپ‌به‌راست ایزوله قرار بگیرد وگرنه در
+    // متن فارسی راست‌به‌چپ، اجزای فرمول (کسرها و عملگرها) برعکس می‌شوند.
+    if (rendered) {
+      const blockClass = /<table\b/i.test(rendered) ? " monta-math-block" : "";
+      rendered = `<span class="monta-math${blockClass}" dir="ltr">${rendered}</span>`;
+    }
+
+    const placeholder = `${MATH_PLACEHOLDER_PREFIX}${blocks.length}\u0001`;
+    blocks.push(rendered);
+    ranges.push({ start: m.index, end, placeholder });
+    openRe.lastIndex = end;
+  }
+
+  let result = html;
+  for (let index = ranges.length - 1; index >= 0; index -= 1) {
+    const range = ranges[index];
+    result =
+      result.slice(0, range.start) + range.placeholder + result.slice(range.end);
+  }
+  return result;
+}
+
+function findTagEnd(html: string, start: number) {
+  let quote = "";
+  for (let i = start + 1; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function readHtmlAttribute(attrs: string, name: string) {
+  const re = new RegExp(
+    `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`,
+    "i",
+  );
+  const m = attrs.match(re);
+  if (!m) return null;
+  return decodeEntities(m[1] ?? m[2] ?? m[3] ?? "");
+}
+
+const ANSWER_ALLOWED_TAGS = new Set([
+  "div",
+  "p",
+  "b",
+  "strong",
+  "i",
+  "em",
+  "u",
+  "s",
+  "small",
+  "sub",
+  "sup",
+  "br",
+  "hr",
+  "img",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "td",
+  "th",
+  "ul",
+  "ol",
+  "li",
+  "blockquote",
+]);
+
+const ANSWER_VOID_TAGS = new Set(["br", "hr", "img"]);
+
+// محتوای این تگ‌ها کاملاً حذف می‌شود (اسکریپت/استایل/رسانه/فرم).
+const ANSWER_DROP_CONTENT_TAGS = new Set([
+  "script",
+  "style",
+  "svg",
+  "math",
+  "iframe",
+  "object",
+  "embed",
+  "noscript",
+  "template",
+  "canvas",
+  "video",
+  "audio",
+  "form",
+  "select",
+  "textarea",
+  "button",
+]);
+
+/**
+ * پاک‌سازی HTML پاسخ تشریحی: فقط تگ‌ها و ویژگی‌های امن می‌مانند.
+ */
+function sanitizeAnswerHtml(html: string) {
+  let output = "";
+  let i = 0;
+
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) {
+      output += escapeHtmlText(html.slice(i));
+      break;
+    }
+    if (lt > i) output += escapeHtmlText(html.slice(i, lt));
+
+    if (html.startsWith("<!--", lt)) {
+      const commentEnd = html.indexOf("-->", lt + 4);
+      i = commentEnd === -1 ? html.length : commentEnd + 3;
+      continue;
+    }
+
+    const gt = findTagEnd(html, lt);
+    if (gt === -1) {
+      output += escapeHtmlText(html.slice(lt));
+      break;
+    }
+
+    const rawTag = html.slice(lt, gt + 1);
+    i = gt + 1;
+
+    const parsed = /^<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>$/.exec(
+      rawTag,
+    );
+    if (!parsed) {
+      output += escapeHtmlText(rawTag);
+      continue;
+    }
+
+    const closing = parsed[1] === "/";
+    const name = parsed[2].toLowerCase();
+    const attrs = parsed[3] ?? "";
+
+    if (!ANSWER_ALLOWED_TAGS.has(name)) {
+      if (!closing && ANSWER_DROP_CONTENT_TAGS.has(name)) {
+        const closeRe = new RegExp(`</\\s*${name}\\s*>`, "i");
+        const rest = html.slice(i);
+        const closeMatch = closeRe.exec(rest);
+        if (closeMatch) i += closeMatch.index + closeMatch[0].length;
+      }
+      continue;
+    }
+
+    if (closing) {
+      if (!ANSWER_VOID_TAGS.has(name)) output += `</${name}>`;
+      continue;
+    }
+
+    if (name === "br") {
+      output += "<br />";
+      continue;
+    }
+    if (name === "hr") {
+      output += "<hr />";
+      continue;
+    }
+    if (name === "img") {
+      const rawSrc = readHtmlAttribute(attrs, "src");
+      if (
+        !rawSrc ||
+        !/^data:image\/(?:png|jpe?g|gif|webp|svg\+xml);base64,/i.test(rawSrc)
+      ) {
+        continue;
+      }
+      const src = normalizeSvgDataUrl(rawSrc);
+      output += `<img class="monta-img" src="${escapeHtmlAttr(
+        src,
+      )}" alt="" loading="lazy" />`;
+      continue;
+    }
+
+    const extra: string[] = [];
+    const align = readHtmlAttribute(attrs, "align");
+    if (align && /^(left|right|center)$/i.test(align)) {
+      extra.push(`align="${align.toLowerCase()}"`);
+    }
+
+    if (name === "table") {
+      extra.push(`class="monta-layout-table"`);
+    } else if (name === "td" || name === "th") {
+      const colspan = readHtmlAttribute(attrs, "colspan");
+      const rowspan = readHtmlAttribute(attrs, "rowspan");
+      if (colspan && /^\d{1,2}$/.test(colspan)) {
+        extra.push(`colspan="${colspan}"`);
+      }
+      if (rowspan && /^\d{1,2}$/.test(rowspan)) {
+        extra.push(`rowspan="${rowspan}"`);
+      }
+
+      if (name === "td") {
+        const originalClass = readHtmlAttribute(attrs, "class") ?? "";
+        if (/dualColumnFirstCell/i.test(originalClass)) {
+          extra.push(`class="monta-col-first"`);
+        } else if (/dualColumnSecondCell/i.test(originalClass)) {
+          extra.push(`class="monta-col-second"`);
+        } else if (/pictureCell/i.test(originalClass)) {
+          extra.push(`class="monta-picture-cell"`);
+        } else if (/textCell/i.test(originalClass)) {
+          extra.push(`class="monta-text-cell"`);
+        }
+      }
+    }
+
+    output += `<${name}${extra.length ? ` ${extra.join(" ")}` : ""}>`;
+  }
+
+  return output;
+}
+
+/**
+ * تبدیل پاسخ تشریحی خام مونتا به HTML امن و خوانا.
+ */
+export function montaAnswerToHtml(raw: string) {
+  const mathBlocks: string[] = [];
+  const withPlaceholders = replaceFormulaSpansWithMathPlaceholders(
+    raw,
+    mathBlocks,
+  );
+  const safeHtml = sanitizeAnswerHtml(withPlaceholders);
+
+  return safeHtml
+    .replace(new RegExp(`${MATH_PLACEHOLDER_PREFIX}(\\d+)\\u0001`, "g"), (_, index: string) => {
+      return mathBlocks[Number(index)] ?? "";
+    })
+    .replace(/(?:\s*<br\s*\/?>\s*){3,}/gi, "<br /><br />")
+    .trim();
 }
 
 /**
@@ -699,6 +1160,48 @@ function extractChoices(block: string) {
   return choices;
 }
 
+/**
+ * برخی تصاویر SVG داخل فایل مونتا با کدگذاری UTF-16 ذخیره شده‌اند
+ * (مثل فایل‌هایی که اسکریپت مونتا با کاراکترهای دو بایتی تولید می‌کند).
+ * مرورگرها این Data URLها را همیشه نمایش نمی‌دهند؛ پس آن‌ها را به UTF-8
+ * تبدیل می‌کنیم تا تصویر در همه مرورگرها نمایش داده شود.
+ */
+function normalizeSvgDataUrl(src: string) {
+  const match = /^data:image\/svg\+xml;base64,([\s\S]+)$/i.exec(src);
+  if (!match) return src;
+  const toUtf8DataUrl = (text: string) => {
+    // اعلان XML باید با کدگذاری جدید (UTF-8) هماهنگ شود، وگرنه مرورگر
+    // ممکن است فایل را دوباره به اشتباه UTF-16 تفسیر کند.
+    const fixed = text
+      .replace(/^\uFEFF/, "")
+      .replace(
+        /(<\?xml[^>]*?)\bencoding\s*=\s*["'][^"']*["']/i,
+        '$1encoding="UTF-8"',
+      );
+    return `data:image/svg+xml;base64,${Buffer.from(fixed, "utf8").toString(
+      "base64",
+    )}`;
+  };
+  try {
+    const buffer = Buffer.from(match[1], "base64");
+    if (buffer.length > 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+      return toUtf8DataUrl(buffer.subarray(2).toString("utf16le"));
+    }
+    if (buffer.length > 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+      const swapped = Buffer.from(buffer.subarray(2));
+      for (let i = 0; i + 1 < swapped.length; i += 2) {
+        const swap = swapped[i];
+        swapped[i] = swapped[i + 1];
+        swapped[i + 1] = swap;
+      }
+      return toUtf8DataUrl(swapped.toString("utf16le"));
+    }
+  } catch {
+    return src;
+  }
+  return src;
+}
+
 function extractImages(questionRegion: string) {
   const candidates: string[] = [];
   const imgRe = /<img\b[^>]*>/gi;
@@ -714,7 +1217,7 @@ function extractImages(questionRegion: string) {
     if (!/^data:image\//i.test(src)) continue;
     if (src.length < 200) continue;
     if (src.length > 1_500_000) continue;
-    candidates.push(src);
+    candidates.push(normalizeSvgDataUrl(src));
   }
   return candidates[0] ?? null;
 }
@@ -775,6 +1278,7 @@ export function parseMontaHtml(html: string): MontaParseResult {
     const options = extractChoices(block);
     const imageData = extractImages(questionRegion);
     const answerText = extractAnswerText(block);
+    const answerHtml = extractAnswerHtml(block);
 
     let correctOption: number | null = null;
     const answerMatch = block.match(
@@ -826,6 +1330,7 @@ export function parseMontaHtml(html: string): MontaParseResult {
       lessonTitle: classified.lessonTitle,
       imageData,
       answerText,
+      answerHtml,
     });
   }
 
