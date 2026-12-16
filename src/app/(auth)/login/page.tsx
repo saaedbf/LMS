@@ -33,15 +33,24 @@ export default function LoginPage() {
 
     setLoading(true);
     setError("");
-    // ⬅️ تبدیل اعداد فارسی به انگلیسی
+    // ⬅️ تبدیل اعداد فارسی/عربی به انگلیسی (کیبورد فارسی در نام کاربری و رمز عبور)
     const normalizedUsername = toEnglishDigits(username.trim());
+    const normalizedPassword = toEnglishDigits(password);
     const email = `${normalizedUsername}${DOMAIN}`;
 
     try {
-      const result = await authClient.signIn.email({
+      let result = await authClient.signIn.email({
         email,
-        password,
+        password: normalizedPassword,
       });
+
+      // اگر رمز عبور قبلاً با اعداد فارسی ساخته شده بود، همان را هم امتحان کن
+      if (result.error && normalizedPassword !== password) {
+        result = await authClient.signIn.email({
+          email,
+          password,
+        });
+      }
 
       if (result.error) {
         setError(result.error.message || "کد ملی یا رمز عبور اشتباه است");
