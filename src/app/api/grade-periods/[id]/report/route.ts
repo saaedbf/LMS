@@ -55,6 +55,8 @@ export async function GET(
     const pdfBuffer = await renderToBuffer(
       GradeRegistrationReportPdf({
         rows: res.data,
+        regularFont,
+        boldFont,
         // ⬇️ از meta — دیگه "—" نیست
         periodTitle: res.meta?.periodTitle ?? "—",
         schoolTitle: res.meta?.schoolTitle ?? "—",

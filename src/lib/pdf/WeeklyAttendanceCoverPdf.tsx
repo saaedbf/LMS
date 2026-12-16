@@ -5,14 +5,12 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
   Svg,
   Rect,
   Circle,
   Line,
 } from "@react-pdf/renderer";
-
-let fontsRegistered = false;
+import { ensureIranSansFonts } from "./fonts";
 
 const COLORS = {
   primary: "#1e3a8a",
@@ -205,25 +203,16 @@ type CoverData = {
 
 type Props = {
   data: CoverData;
+  regularFont?: string;
+  boldFont?: string;
 };
 
-export function WeeklyAttendanceCoverPdf({ data }: Props) {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
+export function WeeklyAttendanceCoverPdf({
+  data,
+  regularFont,
+  boldFont,
+}: Props) {
+  ensureIranSansFonts(regularFont, boldFont);
 
   const today = new Date().toLocaleDateString("fa-IR");
 

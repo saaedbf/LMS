@@ -5,37 +5,18 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
 import type { TeacherReportRow } from "@/actions/gradePeriodReportActions";
-
-let fontsRegistered = false;
+import { ensureIranSansFonts } from "./fonts";
 
 type Props = {
   rows: TeacherReportRow[];
   periodTitle: string;
   schoolTitle: string;
   academicYearTitle: string;
+  regularFont?: string;
+  boldFont?: string;
 };
-
-function ensureFonts() {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
-}
 
 function pct(a: number, b: number) {
   if (b <= 0) return 0;
@@ -165,8 +146,10 @@ export function GradeRegistrationReportPdf({
   periodTitle,
   schoolTitle,
   academicYearTitle,
+  regularFont,
+  boldFont,
 }: Props) {
-  ensureFonts();
+  ensureIranSansFonts(regularFont, boldFont);
 
   // ستون‌ها — فقط: ردیف، نام، دروس تخصیصی، ثبت‌شده، ثبت‌نشده، پیشرفت (نوار)
   const cols = {

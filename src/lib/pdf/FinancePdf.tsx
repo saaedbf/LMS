@@ -5,23 +5,10 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
+import { ensureIranSansFonts } from "./fonts";
 
 // ⬇⬇ فونت در سطح ماژول (مثل بقیه PDFها)
-Font.register({
-  family: "IRANSans",
-  fonts: [
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-      fontWeight: "normal",
-    },
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-      fontWeight: "bold",
-    },
-  ],
-});
 
 const COLORS = {
   green: "#15803d",
@@ -164,6 +151,7 @@ function formatMoney(n: number): string {
 }
 
 export function FinancePdf({ rows, schoolTitle, academicYearTitle }: Props) {
+  ensureIranSansFonts();
   // ⬇⬇ عرض ستون‌ها (درصد)
   const COL = {
     rowNo: "4%",

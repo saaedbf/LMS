@@ -61,7 +61,11 @@ export async function GET(req: NextRequest) {
       }
 
       const pdfBuffer = await renderToBuffer(
-        MultiAcademicReportPdf({ dataList: res.data }),
+        MultiAcademicReportPdf({
+          dataList: res.data,
+          regularFont,
+          boldFont,
+        }),
       );
 
       return new NextResponse(new Uint8Array(pdfBuffer), {

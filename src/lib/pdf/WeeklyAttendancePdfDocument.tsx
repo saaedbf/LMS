@@ -5,7 +5,6 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
 import {
   WEEK_DAYS,
@@ -13,8 +12,7 @@ import {
   type WeeklyAttendanceData,
   type WeeklyTeacherRow,
 } from "@/types/weeklyTeacherAttendanceTypes";
-
-let fontsRegistered = false;
+import { ensureIranSansFonts } from "./fonts";
 
 const DAY_IDX = [0, 1, 2, 3, 4];
 
@@ -262,24 +260,7 @@ export function WeeklyAttendancePdfDocument({
   regularFont,
   boldFont,
 }: Props) {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src:
-            regularFont || "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src:
-            boldFont || "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
+  ensureIranSansFonts(regularFont, boldFont);
 
   const rows = data.rows.filter((r) => DAY_IDX.some((i) => r.days[i] !== null));
 

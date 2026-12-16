@@ -5,24 +5,11 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
 import type { StudentDisciplinaryReport } from "@/actions/disciplinaryReportActions";
+import { ensureIranSansFonts } from "./fonts";
 
 // ⬇⬇⬇ فونت در سطح ماژول (مثل TeacherNotesPdfDocument)
-Font.register({
-  family: "IRANSans",
-  fonts: [
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-      fontWeight: "normal",
-    },
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-      fontWeight: "bold",
-    },
-  ],
-});
 
 function toJalali(date: Date | string): string {
   return new Date(date).toLocaleDateString("fa-IR");
@@ -226,6 +213,7 @@ export function DisciplinaryReportPdf({
 }: {
   data: StudentDisciplinaryReport;
 }) {
+  ensureIranSansFonts();
   if (!data || !data.student || !data.school || !data.academicYear) {
     return (
       <Document>

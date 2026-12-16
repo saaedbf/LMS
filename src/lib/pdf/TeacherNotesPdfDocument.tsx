@@ -5,9 +5,9 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
 import type { AttendanceSheet } from "@/actions/attendanceActions";
+import { ensureIranSansFonts } from "./fonts";
 
 const GUTTER_WIDTH = 25;
 const ROWS_PER_PAGE = 20;
@@ -93,29 +93,18 @@ const styles = StyleSheet.create({
 });
 
 /* ═══════════════════════════════════════════════ */
-let fontsRegistered = false;
-
 type Props = {
   sheets: AttendanceSheet[];
+  regularFont?: string;
+  boldFont?: string;
 };
 
-export function TeacherNotesPdfDocument({ sheets }: Props) {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
+export function TeacherNotesPdfDocument({
+  sheets,
+  regularFont,
+  boldFont,
+}: Props) {
+  ensureIranSansFonts(regularFont, boldFont);
 
   return (
     <Document>

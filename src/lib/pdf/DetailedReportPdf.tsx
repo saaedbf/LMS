@@ -5,8 +5,8 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
+import { ensureIranSansFonts } from "./fonts";
 
 const styles = StyleSheet.create({
   page: { padding: 15, fontFamily: "IRANSans", fontSize: 9, direction: "rtl" },
@@ -35,25 +35,12 @@ const styles = StyleSheet.create({
   textBold: { fontWeight: "bold", fontSize: 8 },
 });
 
-let fontsRegistered = false;
-
-export function DetailedReportPdf({ data }: any) {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
+export function DetailedReportPdf({
+  data,
+  regularFont,
+  boldFont,
+}: any) {
+  ensureIranSansFonts(regularFont, boldFont);
 
   const fixedWidths = { name: 15, code: 10, avg: 10 };
   const remaining = 100 - fixedWidths.name - fixedWidths.code - fixedWidths.avg;

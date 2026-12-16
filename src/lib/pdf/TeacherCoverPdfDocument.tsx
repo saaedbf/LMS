@@ -5,26 +5,13 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
   Svg,
   Line,
 } from "@react-pdf/renderer";
 import type { TeacherCoverSheet } from "@/actions/attendanceActions";
+import { ensureIranSansFonts } from "./fonts";
 
 // ⬇⬇⬇ ثبت فونت در سطح ماژول (قبل از هر رندری)
-Font.register({
-  family: "IRANSans",
-  fonts: [
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-      fontWeight: "normal",
-    },
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-      fontWeight: "bold",
-    },
-  ],
-});
 
 /* ═══════════════════════════════════════════════
    استایل‌ها
@@ -239,9 +226,16 @@ const styles = StyleSheet.create({
    ═══════════════════════════════════════════════ */
 type Props = {
   teachers: TeacherCoverSheet[];
+  regularFont?: string;
+  boldFont?: string;
 };
 
-export function TeacherCoverPdfDocument({ teachers }: Props) {
+export function TeacherCoverPdfDocument({
+  teachers,
+  regularFont,
+  boldFont,
+}: Props) {
+  ensureIranSansFonts(regularFont, boldFont);
   return (
     <Document>
       {teachers.map((teacher) => (

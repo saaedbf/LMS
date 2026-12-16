@@ -5,7 +5,6 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
   Svg,
   Rect,
   Line,
@@ -14,8 +13,7 @@ import {
 } from "@react-pdf/renderer";
 import type { AcademicReportData } from "@/actions/academicReportActions";
 import { toPersianNum } from "../utils";
-
-let fontsRegistered = false;
+import { ensureIranSansFonts } from "./fonts";
 
 function expandQuestionRange(range: string | null | undefined): number[] {
   if (!range) return [];
@@ -967,23 +965,8 @@ function AcademicReportPage({ data }: { data: AcademicReportData }) {
   );
 }
 
-export function AcademicReportPdf({ data }: any) {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
+export function AcademicReportPdf({ data, regularFont, boldFont }: any) {
+  ensureIranSansFonts(regularFont, boldFont);
   return (
     <Document>
       <AcademicReportPage data={data} />
@@ -991,23 +974,12 @@ export function AcademicReportPdf({ data }: any) {
   );
 }
 
-export function MultiAcademicReportPdf({ dataList }: any) {
-  if (!fontsRegistered) {
-    Font.register({
-      family: "IRANSans",
-      fonts: [
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-          fontWeight: "normal",
-        },
-        {
-          src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-          fontWeight: "bold",
-        },
-      ],
-    });
-    fontsRegistered = true;
-  }
+export function MultiAcademicReportPdf({
+  dataList,
+  regularFont,
+  boldFont,
+}: any) {
+  ensureIranSansFonts(regularFont, boldFont);
   return (
     <Document>
       {dataList.map((data: any, idx: number) => (

@@ -5,23 +5,10 @@ import {
   Text,
   View,
   StyleSheet,
-  Font,
 } from "@react-pdf/renderer";
+import { ensureIranSansFonts } from "./fonts";
 
 // ⬇⬇ فونت در سطح ماژول
-Font.register({
-  family: "IRANSans",
-  fonts: [
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum).ttf",
-      fontWeight: "normal",
-    },
-    {
-      src: "/fonts/iransans-fanum/ttf/IRANSansWeb(FaNum)_Bold.ttf",
-      fontWeight: "bold",
-    },
-  ],
-});
 
 /* ═══════════════════════════════════════════════
    تنظیمات پویا بر اساس تعداد دانش‌آموزان
@@ -212,7 +199,8 @@ const styles = StyleSheet.create({
 /* ═══════════════════════════════════════════════
    کامپوننت اصلی
    ═══════════════════════════════════════════════ */
-export function TeacherGradesPdf({ data }: any) {
+export function TeacherGradesPdf({ data, regularFont, boldFont }: any) {
+  ensureIranSansFonts(regularFont, boldFont);
   const config = getSizeConfig(data.students.length);
   const totalRows = data.students.length;
 
