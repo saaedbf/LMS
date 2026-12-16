@@ -1280,6 +1280,34 @@ function normalizeDifficulty(raw: string | null | undefined): ParsedDifficulty {
   return "MEDIUM";
 }
 
+const INVISIBLE_BIDI_CHARS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const ARABIC_DIACRITICS = /[\u064b-\u065f\u0670\u06d6-\u06ed\u0640]/g;
+
+/**
+ * پاک‌سازی برچسب‌های موضوعی مونتا بدون آسیب به متن اصلی.
+ * کاراکترهای جهت‌دهی و فاصله‌های ابتدا/انتهای برچسب حذف می‌شوند ولی
+ * نیم‌فاصلهٔ داخل کلمات فارسی و اعراب عربی حفظ می‌شوند.
+ */
+function cleanMetadataTag(value: string) {
+  return value
+    .replace(INVISIBLE_BIDI_CHARS, "")
+    .replace(/^[\s\u200c\u200d]+|[\s\u200c\u200d]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * نسخهٔ نرمال‌شده برای تشخیص نوع برچسب (درس/فصل/بخش/نام کتاب).
+ * اعراب عربی و نیم‌فاصله حذف می‌شوند تا «الدَّرْسُ» هم به‌عنوان درس شناخته شود.
+ */
+function metadataMatchKey(value: string) {
+  return cleanMetadataTag(value)
+    .replace(ARABIC_DIACRITICS, "")
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function extractTopicTags(block: string) {
   let tooltip = "";
   const container = block.match(/<div[^>]*class=["']?[^"'>]*topic-tags[^>]*>/i);
@@ -1292,7 +1320,7 @@ function extractTopicTags(block: string) {
 
   const tags = tooltip
     .split("|")
-    .map((t) => t.trim())
+    .map((t) => cleanMetadataTag(decodeEntities(t)))
     .filter(Boolean);
 
   // در بعضی صفحات tooltip فقط فصل و زیرعنوان را دارد و نام درس
@@ -1301,8 +1329,8 @@ function extractTopicTags(block: string) {
   const spanRe = /<span[^>]*class=["']?tag["']?[^>]*>([\s\S]*?)<\/span>/gi;
   let m: RegExpExecArray | null;
   while ((m = spanRe.exec(block))) {
-    const t = stripTags(m[1]).trim();
-    if (t) spanTags.push(t);
+    const t = cleanMetadataTag(stripTags(m[1]));
+    if (t && !spanTags.includes(t)) spanTags.push(t);
   }
 
   for (const tag of spanTags) {
@@ -1312,35 +1340,63 @@ function extractTopicTags(block: string) {
   return tags;
 }
 
-const GRADE_WORDS = /(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|یازدهم|دوازدهم)/;
+const GRADE_WORDS =
+  /(?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|یازدهم|دوازدهم)/;
 
+/**
+ * تشخیص نوع هر برچسب موضوعی مونتا در حالت‌های مختلف:
+ *  - «فصل ...» + «درس ...» + نام کتاب (مثل مطالعات اجتماعی)
+ *  - «فصل ...» + بخش/زیرعنوان + نام کتاب (مثل ریاضی)
+ *  - فقط «درس ...» + بخش (مثل انگلیسی و عربی، حتی با اعراب)
+ *  - فقط «درس ...» + نام کتاب (مثل از من تا خدا)
+ */
 function classifyTags(tags: string[]) {
   let chapter: string | null = null;
   let lessonTitle: string | null = null;
   let subtitle: string | null = null;
 
+  const entries = tags
+    .map((tag) => ({ tag: cleanMetadataTag(tag), key: metadataMatchKey(tag) }))
+    .filter((entry) => entry.tag.length > 0);
   const used = new Set<number>();
 
-  tags.forEach((tag, index) => {
-    if (!chapter && /فصل/.test(tag)) {
-      chapter = tag;
+  const isChapterKey = (key: string) =>
+    /^فصل(?:\s|$|:|-)/.test(key) || /^chapter(?:\s|$|:|-)/i.test(key);
+  const isLessonKey = (key: string) =>
+    /^(?:ال)?درس(?:\s|$|:|-)/.test(key) || /^lesson(?:\s|$|:|-)/i.test(key);
+
+  entries.forEach((entry, index) => {
+    if (!chapter && isChapterKey(entry.key)) {
+      chapter = entry.tag;
       used.add(index);
     }
   });
 
-  tags.forEach((tag, index) => {
+  entries.forEach((entry, index) => {
     if (used.has(index)) return;
-    if (!lessonTitle && GRADE_WORDS.test(tag)) {
-      lessonTitle = tag;
+    if (!lessonTitle && isLessonKey(entry.key)) {
+      lessonTitle = entry.tag;
       used.add(index);
     }
   });
 
-  const remaining = tags.filter((_, index) => !used.has(index));
-  if (remaining.length > 0) subtitle = remaining[0];
-  if (!chapter && remaining.length > 1) {
-    chapter = remaining[1];
+  const remaining = entries.filter((_, index) => !used.has(index));
+
+  // آخرین برچسب باقی‌مانده در فایل‌های مونتا معمولاً نام کتاب/پایه است
+  // (مثل «ریاضی هفتم» یا «از من تا خدا (تربیت دینی) هفتم»). این برچسب
+  // نباید به‌عنوان فصل یا زیرعنوان ذخیره شود.
+  if (remaining.length > 0) {
+    const last = remaining[remaining.length - 1];
+    const lastKey = last.key;
+    const looksLikeBookTitle =
+      !isChapterKey(lastKey) &&
+      !isLessonKey(lastKey) &&
+      !/(?:تمرین|آزمون|بخش|مبحث|موضوع)/.test(lastKey) &&
+      new RegExp(`${GRADE_WORDS.source}\\s*$`).test(lastKey);
+    if (looksLikeBookTitle) remaining.pop();
   }
+
+  if (remaining.length > 0) subtitle = remaining[0].tag;
 
   return { chapter, subtitle, lessonTitle };
 }

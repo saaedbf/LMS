@@ -344,6 +344,7 @@ export async function listQuestionBankItems(filters: QuestionBankFilters = {}) {
         type: item.type,
         chapter: item.chapter,
         subtitle: item.subtitle,
+        sourceLessonTitle: item.sourceLessonTitle,
         imageData: item.imageData,
         answerText: item.answerText,
         answerHtml: item.answerHtml,
@@ -442,6 +443,7 @@ export async function getQuestionBankForExamDesign(
         type: item.type,
         chapter: item.chapter,
         subtitle: item.subtitle,
+        sourceLessonTitle: item.sourceLessonTitle,
         imageData: item.imageData,
         answerText: item.answerText,
         answerHtml: item.answerHtml,
@@ -669,6 +671,7 @@ export async function importQuestionBankFromHtml(input: {
         chapter: overrideChapter ?? q.chapter ?? parsed.detectedChapter,
         subtitle:
           overrideSubtitle ?? q.subtitle ?? parsed.detectedSubtitle,
+        sourceLessonTitle: q.lessonTitle ?? null,
         type: "MULTIPLE_CHOICE" as OnlineQuestionType,
         text: q.text,
         textHtml: q.textHtml,
@@ -741,6 +744,7 @@ export type QuestionBankBulkRow = {
   text: string;
   chapter?: string | null;
   subtitle?: string | null;
+  sourceLessonTitle?: string | null;
   type?: string | null;
   options: string[];
   correctOption?: number | null;
@@ -804,6 +808,7 @@ export async function bulkCreateQuestionBankItems(input: {
               paye: { connect: { id: lesson.payeId } },
               chapter: validated.chapter,
               subtitle: validated.subtitle,
+              sourceLessonTitle: cleanNullable(row.sourceLessonTitle),
               type: validated.type,
               text: validated.text,
               options: validated.options ?? undefined,
@@ -818,6 +823,7 @@ export async function bulkCreateQuestionBankItems(input: {
               payeId: lesson.payeId,
               chapter: validated.chapter,
               subtitle: validated.subtitle,
+              sourceLessonTitle: cleanNullable(row.sourceLessonTitle),
               type: validated.type,
               text: validated.text,
               options: validated.options ?? undefined,
@@ -837,6 +843,7 @@ export async function bulkCreateQuestionBankItems(input: {
               payeId: lesson.payeId,
               chapter: validated.chapter,
               subtitle: validated.subtitle,
+              sourceLessonTitle: cleanNullable(row.sourceLessonTitle),
               type: validated.type,
               text: validated.text,
               options: validated.options ?? undefined,

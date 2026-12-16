@@ -673,6 +673,11 @@ export default function QuestionBankImport({
                         </span>
                       )}
                     </div>
+                    {!result.error && result.detected.lessonTitle && (
+                      <div className="mt-1 text-[11px] text-zinc-500">
+                        درس تشخیص‌داده‌شده: {result.detected.lessonTitle}
+                      </div>
+                    )}
                     {!result.error && result.detected.chapter && (
                       <div className="mt-1 text-[11px] text-zinc-500">
                         فصل تشخیص‌داده‌شده: {result.detected.chapter}
@@ -680,7 +685,7 @@ export default function QuestionBankImport({
                     )}
                     {!result.error && result.detected.subtitle && (
                       <div className="mt-0.5 text-[11px] text-zinc-500">
-                        زیرعنوان تشخیص‌داده‌شده: {result.detected.subtitle}
+                        بخش/زیرعنوان تشخیص‌داده‌شده: {result.detected.subtitle}
                       </div>
                     )}
                     {!result.error && result.warnings.length > 0 && (

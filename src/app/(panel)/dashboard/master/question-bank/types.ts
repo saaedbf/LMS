@@ -28,6 +28,7 @@ export type BankItem = {
   type: "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";
   chapter: string | null;
   subtitle: string | null;
+  sourceLessonTitle: string | null;
   imageData: string | null;
   answerText: string | null;
   answerHtml: string | null;

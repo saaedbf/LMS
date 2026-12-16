@@ -505,6 +505,11 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                     <span className="rounded-full bg-indigo-50 px-2 py-1 text-indigo-700">
                       {item.lessonTitle} — {item.payeTitle}
                     </span>
+                    {item.sourceLessonTitle && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-700">
+                        {item.sourceLessonTitle}
+                      </span>
+                    )}
                     {item.chapter && (
                       <span className="rounded-full bg-purple-50 px-2 py-1 text-purple-700">
                         {item.chapter}

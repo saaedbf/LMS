@@ -1066,7 +1066,8 @@ model QuestionBankItem {
   darsPayeReshtehId String
   payeId            Int
   chapter           String? // فصل
-  subtitle          String? // زیر عنوان
+  subtitle          String? // زیر عنوان / بخش
+  sourceLessonTitle String? // عنوان درس در فایل ورودی (مثلاً «درس 2-...»)
   type              OnlineQuestionType @default(MULTIPLE_CHOICE)
   text              String
   textHtml          String? // صورت سوال غنی (HTML پاک‌سازی‌شده از مونتا)

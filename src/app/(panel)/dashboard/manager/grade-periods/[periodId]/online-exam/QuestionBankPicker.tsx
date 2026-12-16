@@ -32,6 +32,7 @@ export type BankPickedQuestion = {
   difficulty: QuestionDifficultyValue;
   chapter: string | null;
   subtitle: string | null;
+  sourceLessonTitle?: string | null;
   answerText: string | null;
   answerHtml?: string | null;
 };
@@ -238,6 +239,11 @@ export default function QuestionBankPicker({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[9px]">
+                      {item.sourceLessonTitle && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                          {item.sourceLessonTitle}
+                        </span>
+                      )}
                       {item.chapter && (
                         <span className="rounded-full bg-purple-50 px-2 py-0.5 text-purple-700">
                           {item.chapter}
