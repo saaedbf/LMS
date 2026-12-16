@@ -753,27 +753,24 @@ function replaceFormulaSpansWithMathPlaceholders(
     const end = findSpanEnd(html, tagEnd + 1);
     const formulaHtml = html.slice(m.index, end);
 
-    const annotation = formulaHtml.match(
-      /<annotation[^>]*>([\s\S]*?)<\/annotation>/i,
-    );
-    let rendered = annotation ? texToAnswerHtml(annotation[1]) : "";
+    // همان HTML کا‌تکسی که مونتا ساخته است نگه داشته می‌شود؛ بازنویسی TeX
+    // به متن ساده باعث از بین رفتن رادیکال، توان، براکت و چیدمان دقیق می‌شد.
+    let rendered = sanitizeFormulaHtml(formulaHtml);
 
-    if (!rendered) {
-      rendered = escapeHtmlText(
-        stripTags(
-          formulaHtml.replace(
-            /<span\s+class=["']?katex-html["']?[\s\S]*$/i,
-            "",
-          ),
-        ).replace(/\s+/g, " ").trim(),
+    if (!rendered.trim()) {
+      const annotation = formulaHtml.match(
+        /<annotation[^>]*>([\s\S]*?)<\/annotation>/i,
       );
-    }
-
-    // کل یک فرمول باید در یک بلوک چپ‌به‌راست ایزوله قرار بگیرد وگرنه در
-    // متن فارسی راست‌به‌چپ، اجزای فرمول (کسرها و عملگرها) برعکس می‌شوند.
-    if (rendered) {
-      const blockClass = /<table\b/i.test(rendered) ? " monta-math-block" : "";
-      rendered = `<span class="monta-math${blockClass}" dir="ltr">${rendered}</span>`;
+      rendered = annotation
+        ? texToAnswerHtml(annotation[1])
+        : escapeHtmlText(
+            stripTags(
+              formulaHtml.replace(
+                /<span\s+class=["']?katex-html["']?[\s\S]*$/i,
+                "",
+              ),
+            ).replace(/\s+/g, " ").trim(),
+          );
     }
 
     const placeholder = `${MATH_PLACEHOLDER_PREFIX}${blocks.length}\u0001`;
@@ -816,6 +813,179 @@ function readHtmlAttribute(attrs: string, name: string) {
   return decodeEntities(m[1] ?? m[2] ?? m[3] ?? "");
 }
 
+/**
+ * برچسب‌های داخل فرمول کا‌تکس (HTML و MathML و SVG). این بخش جداگانه
+ * پاک‌سازی می‌شود تا ساختار دقیق فرمول دست‌نخورده بماند.
+ */
+const FORMULA_ALLOWED_TAGS = new Set([
+  "span",
+  "br",
+  "math",
+  "semantics",
+  "annotation",
+  "mrow",
+  "mstyle",
+  "mfrac",
+  "mn",
+  "mo",
+  "mi",
+  "mtext",
+  "mspace",
+  "msup",
+  "msub",
+  "msubsup",
+  "msqrt",
+  "mroot",
+  "mtable",
+  "mtr",
+  "mtd",
+  "mlabeledtr",
+  "mover",
+  "munder",
+  "munderover",
+  "mphantom",
+  "mpadded",
+  "menclose",
+  "mglyph",
+  "mmultiscripts",
+  "mprescripts",
+  "none",
+  "merror",
+  "maction",
+  "svg",
+  "g",
+  "path",
+  "line",
+  "rect",
+  "circle",
+  "ellipse",
+  "polygon",
+  "polyline",
+  "usebox",
+  "use",
+  "defs",
+  "title",
+  "desc",
+]);
+
+const FORMULA_VOID_TAGS = new Set(["br"]);
+
+function isDangerousAttrName(name: string) {
+  const lower = name.toLowerCase();
+  return (
+    lower.startsWith("on") ||
+    lower === "href" ||
+    lower === "xlink:href" ||
+    lower === "src" ||
+    lower === "srcdoc" ||
+    lower === "formaction"
+  );
+}
+
+function sanitizeInlineStyle(value: string | null) {
+  if (!value) return null;
+  const style = value.trim();
+  if (!style) return null;
+  if (
+    /(?:expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding|@import|url\s*\()/i.test(
+      style,
+    )
+  ) {
+    return null;
+  }
+  return style;
+}
+
+function sanitizeClass(value: string | null) {
+  if (!value) return null;
+  const cleaned = value.replace(/[<>"']/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned ? cleaned.slice(0, 300) : null;
+}
+
+/**
+ * پاک‌سازی محافظه‌کارانهٔ فرمول: تگ‌های کا‌تکس/MathML/SVG و کلاس‌ها و
+ * استایل‌های چیدمانی حفظ می‌شوند، ولی اسکریپت و آدرس‌های خطرناک حذف می‌شوند.
+ */
+function sanitizeFormulaHtml(html: string) {
+  let output = "";
+  let i = 0;
+
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) {
+      output += html.slice(i);
+      break;
+    }
+    if (lt > i) output += html.slice(i, lt);
+
+    if (html.startsWith("<!--", lt)) {
+      const commentEnd = html.indexOf("-->", lt + 4);
+      i = commentEnd === -1 ? html.length : commentEnd + 3;
+      continue;
+    }
+
+    const gt = findTagEnd(html, lt);
+    if (gt === -1) {
+      output += escapeHtmlText(html.slice(lt));
+      break;
+    }
+
+    const rawTag = html.slice(lt, gt + 1);
+    i = gt + 1;
+
+    const parsed = /^<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9:-]*)\b([\s\S]*?)>$/.exec(
+      rawTag,
+    );
+    if (!parsed) continue;
+
+    const closing = parsed[1] === "/";
+    const name = parsed[2].toLowerCase();
+    let attrs = parsed[3] ?? "";
+    const selfClosing = /\/\s*$/.test(attrs);
+    if (selfClosing) attrs = attrs.replace(/\/\s*$/, "");
+
+    if (!FORMULA_ALLOWED_TAGS.has(name)) continue;
+
+    if (closing) {
+      if (!FORMULA_VOID_TAGS.has(name)) output += `</${name}>`;
+      continue;
+    }
+
+    const extra: string[] = [];
+    const attrRe =
+      /([^\s"'=<>`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    let attr: RegExpExecArray | null;
+    while ((attr = attrRe.exec(attrs))) {
+      const attrName = attr[1];
+      if (!/^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/.test(attrName)) continue;
+      if (isDangerousAttrName(attrName)) continue;
+      const rawValue = attr[2] ?? attr[3] ?? attr[4] ?? "";
+      if (attrName.toLowerCase() === "style") {
+        const style = sanitizeInlineStyle(rawValue);
+        if (style) extra.push(`style="${escapeHtmlAttr(style)}"`);
+        continue;
+      }
+      if (attrName.toLowerCase() === "class") {
+        const cls = sanitizeClass(rawValue);
+        if (cls) extra.push(`class="${escapeHtmlAttr(cls)}"`);
+        continue;
+      }
+      extra.push(`${attrName}="${escapeHtmlAttr(rawValue)}"`);
+    }
+
+    if (name === "br") {
+      output += "<br />";
+      continue;
+    }
+
+    output += `<${name}${extra.length ? ` ${extra.join(" ")}` : ""}${
+      selfClosing ? " /" : ""
+    }>`;
+  }
+
+  return output;
+}
+
 const ANSWER_ALLOWED_TAGS = new Set([
   "div",
   "p",
@@ -828,6 +998,7 @@ const ANSWER_ALLOWED_TAGS = new Set([
   "small",
   "sub",
   "sup",
+  "span",
   "br",
   "hr",
   "img",
@@ -939,22 +1110,73 @@ function sanitizeAnswerHtml(html: string) {
       ) {
         continue;
       }
+      const extra: string[] = [];
+      const originalClass = sanitizeClass(readHtmlAttribute(attrs, "class"));
+      extra.push(
+        `class="${escapeHtmlAttr(
+          originalClass ? `monta-img ${originalClass}` : "monta-img",
+        )}"`,
+      );
+
+      const style = sanitizeInlineStyle(readHtmlAttribute(attrs, "style"));
+      if (style) extra.push(`style="${escapeHtmlAttr(style)}"`);
+
+      const align = readHtmlAttribute(attrs, "align");
+      if (align && /^(left|right|center)$/i.test(align)) {
+        extra.push(`align="${align.toLowerCase()}"`);
+      }
+
+      for (const dimension of ["width", "height"]) {
+        const value = readHtmlAttribute(attrs, dimension);
+        if (
+          value &&
+          /^\d{1,5}(?:\.\d+)?(?:%|px|em|rem|cm|mm|in|pt)?$/i.test(value)
+        ) {
+          extra.push(`${dimension}="${value}"`);
+        }
+      }
+
       const src = normalizeSvgDataUrl(rawSrc);
-      output += `<img class="monta-img" src="${escapeHtmlAttr(
+      output += `<img ${extra.join(" ")} src="${escapeHtmlAttr(
         src,
-      )}" alt="" loading="lazy" />`;
+      )}" alt="" />`;
       continue;
     }
 
     const extra: string[] = [];
+
+    const originalClass = sanitizeClass(readHtmlAttribute(attrs, "class"));
+    if (originalClass) {
+      extra.push(`class="${escapeHtmlAttr(originalClass)}"`);
+    }
+
+    const style = sanitizeInlineStyle(readHtmlAttribute(attrs, "style"));
+    if (style) {
+      extra.push(`style="${escapeHtmlAttr(style)}"`);
+    }
+
+    const dir = readHtmlAttribute(attrs, "dir");
+    if (dir && /^(rtl|ltr|auto)$/i.test(dir)) {
+      extra.push(`dir="${dir.toLowerCase()}"`);
+    }
+
     const align = readHtmlAttribute(attrs, "align");
     if (align && /^(left|right|center)$/i.test(align)) {
       extra.push(`align="${align.toLowerCase()}"`);
     }
 
-    if (name === "table") {
-      extra.push(`class="monta-layout-table"`);
-    } else if (name === "td" || name === "th") {
+    for (const dimension of ["width", "height"]) {
+      if (name !== "table" && name !== "td" && name !== "th") continue;
+      const value = readHtmlAttribute(attrs, dimension);
+      if (
+        value &&
+        /^\d{1,5}(?:\.\d+)?(?:%|px|em|rem|cm|mm|in|pt)?$/i.test(value)
+      ) {
+        extra.push(`${dimension}="${value}"`);
+      }
+    }
+
+    if (name === "td" || name === "th") {
       const colspan = readHtmlAttribute(attrs, "colspan");
       const rowspan = readHtmlAttribute(attrs, "rowspan");
       if (colspan && /^\d{1,2}$/.test(colspan)) {
@@ -964,16 +1186,17 @@ function sanitizeAnswerHtml(html: string) {
         extra.push(`rowspan="${rowspan}"`);
       }
 
-      if (name === "td") {
-        const originalClass = readHtmlAttribute(attrs, "class") ?? "";
-        if (/dualColumnFirstCell/i.test(originalClass)) {
-          extra.push(`class="monta-col-first"`);
-        } else if (/dualColumnSecondCell/i.test(originalClass)) {
-          extra.push(`class="monta-col-second"`);
-        } else if (/pictureCell/i.test(originalClass)) {
-          extra.push(`class="monta-picture-cell"`);
-        } else if (/textCell/i.test(originalClass)) {
-          extra.push(`class="monta-text-cell"`);
+      const valign = readHtmlAttribute(attrs, "valign");
+      if (valign && /^(top|middle|bottom)$/i.test(valign)) {
+        extra.push(`valign="${valign.toLowerCase()}"`);
+      }
+    }
+
+    if (name === "table") {
+      for (const attrName of ["cellspacing", "cellpadding", "border"]) {
+        const value = readHtmlAttribute(attrs, attrName);
+        if (value && /^\d{1,2}$/.test(value)) {
+          extra.push(`${attrName}="${value}"`);
         }
       }
     }

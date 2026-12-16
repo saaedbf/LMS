@@ -104,12 +104,9 @@
   unicode-bidi: isolate;
 }
 
-/* پاسخ تشریحی غنی (ایمپورت مونتا): متن، تصویر، جدول و کسرهای واقعی */
-.monta-answer {
-  direction: rtl;
-  text-align: right;
-  line-height: 2;
-  overflow-wrap: anywhere;
+/* پاسخ تشریحی غنی (ایمپورت مونتا): استایل اصلی در monta-rich-answer.css است */
+.monta-answer div[align="left"] {
+  text-align: left;
 }
 
 .monta-answer .monta-math {
@@ -127,31 +124,6 @@
 
 .monta-answer p {
   margin: 0.4rem 0;
-}
-
-.monta-answer br {
-  line-height: 2;
-}
-
-.monta-answer img.monta-img {
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: min(100%, 640px);
-  max-height: 300px;
-  object-fit: contain;
-  margin: 0.5rem auto;
-  border-radius: 0.5rem;
-  background-color: #ffffff;
-}
-
-.monta-answer div[align="left"] {
-  text-align: left;
-}
-
-.monta-answer div[align="left"] img.monta-img {
-  margin-right: 0;
-  margin-left: 0;
 }
 
 .monta-answer div[align="center"] {
