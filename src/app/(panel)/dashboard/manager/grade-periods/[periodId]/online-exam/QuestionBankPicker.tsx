@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { getQuestionBankForExamDesign } from "@/actions/questionBankActions";
-import MathText from "@/components/widgets/MathText";
+import RichContent from "@/components/widgets/RichContent";
 import {
   DIFFICULTY_BADGE_CLASSES,
   DIFFICULTY_LABELS,
@@ -23,7 +23,9 @@ import {
 export type BankPickedQuestion = {
   id: string;
   text: string;
+  textHtml?: string | null;
   options: string[];
+  optionsHtml?: string[];
   correctOption: number | null;
   imageData: string | null;
   type: "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";
@@ -261,17 +263,20 @@ export default function QuestionBankPicker({
                       )}
                     </div>
 
-                    <p className="whitespace-pre-wrap text-xs leading-6 text-zinc-800">
-                      <MathText text={item.text} />
-                    </p>
+                    <RichContent
+                      html={item.textHtml}
+                      text={item.text}
+                      className="whitespace-pre-wrap text-xs leading-6 text-zinc-800"
+                    />
 
-                    {item.imageData && (
+                    {item.imageData && !item.textHtml && (
                       <div className="mt-2 inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={item.imageData}
                           alt="تصویر سوال"
-                          className="h-16 w-auto max-w-[140px] object-contain"
+                          draggable={false}
+                          className="pointer-events-none h-16 w-auto max-w-[140px] select-none object-contain"
                         />
                         <span className="inline-flex items-center gap-1 px-1 text-[9px] text-zinc-500">
                           <ImageIcon size={10} />
@@ -292,9 +297,12 @@ export default function QuestionBankPicker({
                             }`}
                           >
                             <span className="font-bold">{idx + 1}.</span>
-                            <span className="flex-1">
-                              <MathText text={opt} />
-                            </span>
+                            <RichContent
+                              as="span"
+                              html={item.optionsHtml?.[idx]}
+                              text={opt}
+                              className="flex-1"
+                            />
                             {item.correctOption === idx && (
                               <CheckCircle2 size={11} />
                             )}

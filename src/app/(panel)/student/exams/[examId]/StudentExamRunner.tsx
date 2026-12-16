@@ -22,7 +22,7 @@ import {
   submitStudentExam,
 } from "@/actions/onlineExamActions";
 import { compressImageToDataUrl } from "@/lib/utils/compressImage";
-import MathText from "@/components/widgets/MathText";
+import RichContent from "@/components/widgets/RichContent";
 
 type QType = "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";
 
@@ -53,7 +53,9 @@ type ExamData = {
     id: string;
     type: QType;
     text: string;
+    textHtml?: string | null;
     options: string[];
+    optionsHtml?: string[] | null;
     imageData?: string | null;
     score: number;
     lessonTitle: string;
@@ -438,17 +440,20 @@ export default function StudentExamRunner({ examId }: { examId: string }) {
             </div>
           </div>
 
-          <p className="whitespace-pre-wrap text-sm leading-7 text-zinc-800">
-            <MathText text={question.text} />
-          </p>
+          <RichContent
+            html={question.textHtml}
+            text={question.text}
+            className="whitespace-pre-wrap text-sm leading-7 text-zinc-800"
+          />
 
-          {question.imageData && (
+          {question.imageData && !question.textHtml && (
             <div className="mt-3 flex justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={question.imageData}
                 alt="تصویر سوال"
-                className="max-h-80 w-auto max-w-full rounded-lg border border-zinc-200 bg-white object-contain p-1"
+                draggable={false}
+                className="pointer-events-none max-h-80 w-auto max-w-full select-none rounded-lg border border-zinc-200 bg-white object-contain p-1"
               />
             </div>
           )}
@@ -478,9 +483,11 @@ export default function StudentExamRunner({ examId }: { examId: string }) {
                       >
                         {optIndex + 1}
                       </span>
-                      <span>
-                        <MathText text={opt} />
-                      </span>
+                      <RichContent
+                        as="span"
+                        html={question.optionsHtml?.[optIndex]}
+                        text={opt}
+                      />
                     </button>
                   );
                 })}

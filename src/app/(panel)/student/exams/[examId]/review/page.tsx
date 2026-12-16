@@ -11,6 +11,7 @@ import {
 import { getStudentExamReview } from "@/actions/onlineExamActions";
 import MathText from "@/components/widgets/MathText";
 import RichAnswer from "@/components/widgets/RichAnswer";
+import RichContent from "@/components/widgets/RichContent";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 import {
   QUESTION_TYPE_LABELS,
@@ -119,29 +120,29 @@ export default async function StudentExamReviewPage({ params }: Props) {
                     )}
                   </div>
 
-                  <p className="whitespace-pre-wrap text-sm leading-7 text-zinc-800">
-                    <MathText text={q.text} />
-                  </p>
+                  <RichContent
+                    html={q.textHtml}
+                    text={q.text}
+                    className="whitespace-pre-wrap text-sm leading-7 text-zinc-800"
+                  />
 
-                  {q.imageData && (
-                    <a
-                      href={q.imageData}
-                      target="_blank"
-                      rel="noreferrer"
+                  {q.imageData && !q.textHtml && (
+                    <div
                       className="mt-2 inline-flex flex-col items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1"
-                      title="مشاهده تصویر سوال"
+                      title="تصویر سوال"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={q.imageData}
                         alt="تصویر سوال"
-                        className="h-28 w-auto max-w-[240px] object-contain"
+                        draggable={false}
+                        className="pointer-events-none h-28 w-auto max-w-[240px] select-none object-contain"
                       />
                       <span className="inline-flex items-center gap-1 text-[9px] text-zinc-500">
                         <ImageIcon size={10} />
                         تصویر سوال
                       </span>
-                    </a>
+                    </div>
                   )}
 
                   {q.type === "MULTIPLE_CHOICE" && q.options.length > 0 && (
@@ -166,9 +167,12 @@ export default async function StudentExamReviewPage({ params }: Props) {
                             <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-current text-[10px]">
                               {optIndex + 1}
                             </span>
-                            <span className="flex-1">
-                              <MathText text={opt} />
-                            </span>
+                            <RichContent
+                              as="span"
+                              html={q.optionsHtml?.[optIndex]}
+                              text={opt}
+                              className="flex-1"
+                            />
                             {isCorrect && (
                               <CheckCircle2 size={14} className="flex-none" />
                             )}
@@ -196,23 +200,19 @@ export default async function StudentExamReviewPage({ params }: Props) {
                           <MathText text={answer.textAnswer} />
                         </p>
                       ) : answer?.imageData ? (
-                        <a
-                          href={answer.imageData}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex flex-col items-center gap-1"
-                        >
+                        <div className="inline-flex flex-col items-center gap-1">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={answer.imageData}
                             alt="پاسخ ارسالی"
-                            className="h-32 w-auto max-w-[260px] rounded border border-zinc-200 object-contain"
+                            draggable={false}
+                            className="pointer-events-none h-32 w-auto max-w-[260px] select-none rounded border border-zinc-200 object-contain"
                           />
                           <span className="inline-flex items-center gap-1 text-[9px] text-zinc-500">
                             <ImageIcon size={10} />
                             تصویر پاسخ شما
                           </span>
-                        </a>
+                        </div>
                       ) : (
                         <span className="text-xs text-zinc-400">
                           پاسخی ثبت نشده است.

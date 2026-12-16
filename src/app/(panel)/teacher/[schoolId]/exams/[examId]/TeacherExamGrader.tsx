@@ -21,7 +21,7 @@ import {
   getStudentExamAnswersForGrading,
   gradeOnlineExamAnswer,
 } from "@/actions/onlineExamActions";
-import MathText from "@/components/widgets/MathText";
+import RichContent from "@/components/widgets/RichContent";
 import RichAnswer from "@/components/widgets/RichAnswer";
 
 type QType = "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";
@@ -70,7 +70,9 @@ type GradeQuestion = {
   id: string;
   type: QType;
   text: string;
+  textHtml?: string | null;
   options: string[];
+  optionsHtml?: string[] | null;
   correctOption: number | null;
   imageData?: string | null;
   answerText?: string | null;
@@ -455,17 +457,20 @@ export default function TeacherExamGrader({
                     </span>
                   </div>
 
-                  <p className="whitespace-pre-wrap text-sm leading-7 text-zinc-800">
-                    <MathText text={question.text} />
-                  </p>
+                  <RichContent
+                    html={question.textHtml}
+                    text={question.text}
+                    className="whitespace-pre-wrap text-sm leading-7 text-zinc-800"
+                  />
 
-                  {question.imageData && (
+                  {question.imageData && !question.textHtml && (
                     <div className="mt-2 flex justify-center">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={question.imageData}
                         alt="تصویر سوال"
-                        className="max-h-64 w-auto max-w-full rounded-lg border border-zinc-200 bg-white object-contain p-1"
+                        draggable={false}
+                        className="pointer-events-none max-h-64 w-auto max-w-full select-none rounded-lg border border-zinc-200 bg-white object-contain p-1"
                       />
                     </div>
                   )}
@@ -497,9 +502,12 @@ export default function TeacherExamGrader({
                               <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-zinc-300 text-[10px]">
                                 {idx + 1}
                               </span>
-                              <span className="flex-1">
-                                <MathText text={opt} />
-                              </span>
+                              <RichContent
+                                as="span"
+                                html={question.optionsHtml?.[idx]}
+                                text={opt}
+                                className="flex-1"
+                              />
                               {isCorrectOption && (
                                 <span className="text-[10px] font-bold text-emerald-700">
                                   گزینه صحیح

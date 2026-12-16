@@ -52,7 +52,9 @@ type ServerExam = {
     darsPayeReshtehId: string;
     type: QType;
     text: string;
+    textHtml?: string | null;
     options: string[];
+    optionsHtml?: string[] | null;
     correctOption: number | null;
     imageData?: string | null;
     answerText?: string | null;
@@ -82,7 +84,9 @@ type LocalQuestion = {
   darsPayeReshtehId: string;
   type: QType;
   text: string;
+  textHtml: string | null;
   options: string[];
+  optionsHtml: string[] | null;
   correctOption: number | null;
   imageData: string | null;
   answerText: string | null;
@@ -117,7 +121,9 @@ function newQuestion(darsPayeReshtehId: string): LocalQuestion {
     darsPayeReshtehId,
     type: "MULTIPLE_CHOICE",
     text: "",
+    textHtml: null,
     options: ["", "", "", ""],
+    optionsHtml: null,
     correctOption: 0,
     imageData: null,
     answerText: null,
@@ -248,10 +254,15 @@ export default function OnlineExamDesigner({
           darsPayeReshtehId: q.darsPayeReshtehId,
           type: q.type,
           text: mathTextToPlain(q.text),
+          textHtml: q.textHtml ?? null,
           options:
             Array.isArray(q.options) && q.options.length > 0
               ? q.options.map((option) => mathTextToPlain(option))
               : ["", "", "", ""],
+          optionsHtml:
+            Array.isArray(q.optionsHtml) && q.optionsHtml.length > 0
+              ? (q.optionsHtml as string[])
+              : null,
           correctOption: q.correctOption,
           imageData: q.imageData ?? null,
           answerText: q.answerText ?? null,
@@ -294,10 +305,15 @@ export default function OnlineExamDesigner({
           darsPayeReshtehId: lessonId,
           type: q.type as QType,
           text: mathTextToPlain(q.text),
+          textHtml: q.textHtml ?? null,
           options:
             Array.isArray(q.options) && q.options.length > 0
               ? q.options.map((option) => mathTextToPlain(option))
               : ["", "", "", ""],
+          optionsHtml:
+            Array.isArray(q.optionsHtml) && q.optionsHtml.length > 0
+              ? q.optionsHtml
+              : null,
           correctOption: q.correctOption,
           imageData: q.imageData,
           answerText: q.answerText,
@@ -385,6 +401,7 @@ export default function OnlineExamDesigner({
             throw new Error("بارم سوال نامعتبر است.");
           }
           let options: string[] = [];
+          let optionsHtml: string[] | null = null;
           let correctOption: number | null = null;
           if (q.type === "MULTIPLE_CHOICE") {
             const entries = q.options
@@ -402,13 +419,22 @@ export default function OnlineExamDesigner({
               throw new Error("گزینه صحیح سوال چندگزینه‌ای مشخص نشده است.");
             }
             options = entries.map((o) => o.text);
+            if (
+              Array.isArray(q.optionsHtml) &&
+              q.optionsHtml.length === q.options.length &&
+              entries.length === q.options.length
+            ) {
+              optionsHtml = entries.map((o) => q.optionsHtml![o.index] ?? "");
+            }
             correctOption = idx;
           }
           return {
             darsPayeReshtehId: q.darsPayeReshtehId,
             type: q.type,
             text,
+            textHtml: q.textHtml,
             options,
+            optionsHtml,
             correctOption,
             imageData: q.imageData,
             answerText: q.answerText,
@@ -732,6 +758,7 @@ export default function OnlineExamDesigner({
                                 updateQuestion(group.key, q.tempId, (item) => ({
                                   ...item,
                                   text: e.target.value,
+                                  textHtml: null,
                                 }))
                               }
                               rows={2}
@@ -811,6 +838,7 @@ export default function OnlineExamDesigner({
                                           (item) => ({
                                             ...item,
                                             options: nextOptions,
+                                            optionsHtml: null,
                                           }),
                                         );
                                       }}
@@ -837,6 +865,7 @@ export default function OnlineExamDesigner({
                                           (item) => ({
                                             ...item,
                                             options: nextOptions,
+                                            optionsHtml: null,
                                             correctOption: nextCorrect,
                                           }),
                                         );
@@ -857,6 +886,7 @@ export default function OnlineExamDesigner({
                                       (item) => ({
                                         ...item,
                                         options: [...item.options, ""],
+                                        optionsHtml: null,
                                       }),
                                     )
                                   }

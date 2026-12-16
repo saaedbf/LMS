@@ -31,7 +31,7 @@ import {
   type QuestionDifficultyValue,
   type QuestionTypeValue,
 } from "@/lib/questionBank/constants";
-import MathText from "@/components/widgets/MathText";
+import RichContent from "@/components/widgets/RichContent";
 import RichAnswer from "@/components/widgets/RichAnswer";
 import type { BankItem, QuestionBankMeta } from "./types";
 import QuestionBankForm from "./QuestionBankForm";
@@ -530,9 +530,11 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
 
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                     <div className="flex-1">
-                      <p className="whitespace-pre-wrap text-sm leading-7 text-zinc-800">
-                        <MathText text={item.text} />
-                      </p>
+                      <RichContent
+                        html={item.textHtml}
+                        text={item.text}
+                        className="whitespace-pre-wrap text-sm leading-7 text-zinc-800"
+                      />
 
                       {item.type === "MULTIPLE_CHOICE" &&
                         item.options.length > 0 && (
@@ -549,9 +551,12 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                                 <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-current text-[10px]">
                                   {optIndex + 1}
                                 </span>
-                                <span className="flex-1">
-                                  <MathText text={opt} />
-                                </span>
+                                <RichContent
+                                  as="span"
+                                  html={item.optionsHtml?.[optIndex]}
+                                  text={opt}
+                                  className="flex-1"
+                                />
                                 {item.correctOption === optIndex && (
                                   <span className="text-[10px] font-bold">
                                     صحیح
@@ -563,25 +568,23 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                         )}
                     </div>
 
-                    {item.imageData && (
-                      <a
-                        href={item.imageData}
-                        target="_blank"
-                        rel="noreferrer"
+                    {item.imageData && !item.textHtml && (
+                      <div
                         className="flex flex-none flex-col items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1"
-                        title="مشاهده تصویر"
+                        title="تصویر سوال"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={item.imageData}
                           alt="تصویر سوال"
-                          className="h-20 w-auto max-w-[160px] object-contain"
+                          draggable={false}
+                          className="pointer-events-none h-20 w-auto max-w-[160px] select-none object-contain"
                         />
                         <span className="inline-flex items-center gap-1 text-[9px] text-zinc-500">
                           <ImageIcon size={10} />
                           تصویر سوال
                         </span>
-                      </a>
+                      </div>
                     )}
                   </div>
 

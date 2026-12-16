@@ -29,7 +29,9 @@ type DesignQuestion = {
   darsPayeReshtehId: string;
   type: OnlineQuestionType;
   text: string;
+  textHtml?: string | null;
   options: string[];
+  optionsHtml?: string[] | null;
   correctOption: number | null;
   imageData?: string | null;
   answerText?: string | null;
@@ -371,7 +373,11 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
         darsPayeReshtehId: q.darsPayeReshtehId,
         type: q.type,
         text: q.text,
+        textHtml: q.textHtml,
         options: Array.isArray(q.options) ? (q.options as string[]) : [],
+        optionsHtml: Array.isArray(q.optionsHtml)
+          ? (q.optionsHtml as string[])
+          : [],
         correctOption: q.correctOption,
         imageData: q.imageData,
         answerText: q.answerText,
@@ -573,7 +579,9 @@ export async function saveOnlineExamDesign(
         darsPayeReshtehId: string;
         type: OnlineQuestionType;
         text: string;
+        textHtml: string | null;
         options: string[] | null;
+        optionsHtml: string[] | null;
         correctOption: number | null;
         imageData: string | null;
         answerText: string | null;
@@ -677,6 +685,11 @@ export async function saveOnlineExamDesign(
           typeof q.answerHtml === "string" && q.answerHtml.trim().length > 0
             ? q.answerHtml.trim().slice(0, 2_000_000)
             : null;
+        const textHtml =
+          typeof q.textHtml === "string" && q.textHtml.trim().length > 0
+            ? q.textHtml.trim().slice(0, 2_000_000)
+            : null;
+        let optionsHtml: string[] | null = null;
 
         if (imageData && imageData.length > 1_500_000) {
           throw new Error("حجم تصویر سوال بیش از حد مجاز است");
@@ -698,13 +711,25 @@ export async function saveOnlineExamDesign(
             throw new Error("گزینه صحیح سوال چندگزینه‌ای مشخص نشده است");
           }
           correctOption = idx;
+
+          const rawHtml = Array.isArray(q.optionsHtml) ? q.optionsHtml : [];
+          if (
+            rawHtml.length === cleanOptions.length &&
+            rawHtml.some((o) => typeof o === "string" && o.trim())
+          ) {
+            optionsHtml = rawHtml.map((o) =>
+              typeof o === "string" ? o.trim().slice(0, 500_000) : "",
+            );
+          }
         }
 
         return {
           darsPayeReshtehId: q.darsPayeReshtehId,
           type,
           text,
+          textHtml,
           options,
+          optionsHtml,
           correctOption,
           imageData,
           answerText,
@@ -754,6 +779,7 @@ export async function saveOnlineExamDesign(
               ...q,
               onlineExamId: created.id,
               options: q.options ?? undefined,
+              optionsHtml: q.optionsHtml ?? undefined,
             })),
           });
         }
@@ -1037,7 +1063,11 @@ export async function startOrResumeStudentExam(examId: string) {
         id: q.id,
         type: q.type,
         text: q.text,
+        textHtml: q.textHtml,
         options: Array.isArray(q.options) ? (q.options as string[]) : [],
+        optionsHtml: Array.isArray(q.optionsHtml)
+          ? (q.optionsHtml as string[])
+          : [],
         imageData: q.imageData,
         score: q.score,
         lessonTitle: q.darsPayeReshteh.reshtehTadris.title,
@@ -1689,7 +1719,11 @@ export async function getStudentExamAnswersForGrading(
         id: q.id,
         type: q.type,
         text: q.text,
+        textHtml: q.textHtml,
         options: Array.isArray(q.options) ? (q.options as string[]) : [],
+        optionsHtml: Array.isArray(q.optionsHtml)
+          ? (q.optionsHtml as string[])
+          : [],
         correctOption: q.correctOption,
         imageData: q.imageData,
         answerText: q.answerText,
@@ -1896,7 +1930,11 @@ export async function getStudentExamReview(examId: string) {
           id: q.id,
           type: q.type,
           text: q.text,
+          textHtml: q.textHtml,
           options: Array.isArray(q.options) ? (q.options as string[]) : [],
+          optionsHtml: Array.isArray(q.optionsHtml)
+            ? (q.optionsHtml as string[])
+            : [],
           correctOption: q.correctOption,
           imageData: q.imageData,
           answerText: q.answerText,

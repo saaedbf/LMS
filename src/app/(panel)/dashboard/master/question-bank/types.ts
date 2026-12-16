@@ -20,7 +20,9 @@ export type QuestionBankMeta = {
 export type BankItem = {
   id: string;
   text: string;
+  textHtml: string | null;
   options: string[];
+  optionsHtml: string[];
   correctOption: number | null;
   difficulty: "EASY" | "MEDIUM" | "HARD";
   type: "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";

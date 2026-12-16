@@ -13,7 +13,9 @@ export type ParsedDifficulty = "EASY" | "MEDIUM" | "HARD";
 export type ParsedBankQuestion = {
   sourceRef: string;
   text: string;
+  textHtml: string | null;
   options: string[];
+  optionsHtml: string[];
   correctOption: number | null;
   difficulty: ParsedDifficulty;
   chapter: string | null;
@@ -1349,19 +1351,22 @@ function extractQuestionRegion(block: string) {
   );
   if (!qMatch || qMatch.index === undefined) return "";
   const regionStart = qMatch.index + qMatch[0].length;
-  const choiceStart = block
-    .slice(regionStart)
-    .search(/<div[^>]*elementname=["']?question\d+/i);
-  const regionEnd =
-    choiceStart === -1 ? block.length : regionStart + choiceStart;
+  const regionEnd = findDivEnd(block, regionStart);
   return block.slice(regionStart, regionEnd);
 }
 
+/**
+ * استخراج گزینه‌ها همراه با همان HTML اصلی مونتا (کسر، تصویر، جدول).
+ * از استخراج متوازن div استفاده می‌کنیم تا گزینه‌هایی که داخلشان div
+ * (مثل table-container) دارند کامل خوانده شوند.
+ */
 function extractChoices(block: string) {
   const choiceStart = block.search(
     /<div[^>]*elementname=["']?question\d+/i,
   );
-  if (choiceStart === -1) return [];
+  if (choiceStart === -1) {
+    return { texts: [] as string[], htmls: [] as string[] };
+  }
   const answerStart = block
     .slice(choiceStart)
     .search(/<div[^>]*id=["']?answer\d+/i);
@@ -1369,18 +1374,46 @@ function extractChoices(block: string) {
     answerStart === -1 ? block.length : choiceStart + answerStart;
   const region = block.slice(choiceStart, regionEnd);
 
-  const choices: string[] = [];
-  const re = /<div[^>]*\bclass=["']?choice(?=["'\s>])[^>]*>([\s\S]*?)<\/div>/gi;
+  const texts: string[] = [];
+  const htmls: string[] = [];
+
+  const openRe = /<div\b[^>]*\bclass=["']?choice(?=["'\s>])[^>]*>/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(region))) {
-    let inner = m[1];
+  while ((m = openRe.exec(region))) {
+    const innerStart = m.index + m[0].length;
+    const innerEnd = findDivEnd(region, innerStart);
+    const inner = region.slice(innerStart, innerEnd);
+    openRe.lastIndex = innerEnd;
+
     const hasImage = /<img\b/i.test(inner);
-    inner = replaceFormulaSpans(inner);
-    let text = cleanupText(stripTags(inner)).replace(/\n+/g, " ").trim();
-    if (!text && hasImage) text = "[تصویر]";
-    if (text) choices.push(text);
+    const text = cleanupText(stripTags(replaceFormulaSpans(inner)))
+      .replace(/\n+/g, " ")
+      .trim();
+    if (!text && !hasImage) continue;
+
+    texts.push(text || "[تصویر]");
+    htmls.push(montaAnswerToHtml(inner).trim());
   }
-  return choices;
+
+  return { texts, htmls };
+}
+
+/**
+ * استخراج HTML اصلی صورت سوال (بدون شماره سوال و دکمه‌های رسانه مونتا).
+ */
+function extractQuestionHtml(questionRegion: string) {
+  if (!questionRegion.trim()) return null;
+  const cleaned = questionRegion
+    .replace(
+      /<div[^>]*class=["']?[^"'>]*BVOKUUD-J-xb[^>]*>[\s\S]*?<\/div>/i,
+      " ",
+    )
+    .replace(
+      /<a\b[^>]*id=["']?btnquestionmedia[^>]*>[\s\S]*?<\/a>/gi,
+      " ",
+    );
+  const html = montaAnswerToHtml(cleaned).trim();
+  return html.length > 0 ? html : null;
 }
 
 /**
@@ -1498,8 +1531,11 @@ export function parseMontaHtml(html: string): MontaParseResult {
       );
     }
 
-    const options = extractChoices(block);
+    const choices = extractChoices(block);
+    const options = choices.texts;
+    const optionsHtml = choices.htmls;
     const imageData = extractImages(questionRegion);
+    const textHtml = extractQuestionHtml(questionRegion);
     const answerText = extractAnswerText(block);
     const answerHtml = extractAnswerHtml(block);
 
@@ -1545,7 +1581,9 @@ export function parseMontaHtml(html: string): MontaParseResult {
     questions.push({
       sourceRef: starts[i].id,
       text,
+      textHtml,
       options,
+      optionsHtml,
       correctOption,
       difficulty,
       chapter: classified.chapter,

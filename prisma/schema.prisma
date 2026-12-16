@@ -982,7 +982,9 @@ model OnlineExamQuestion {
   darsPayeReshtehId String
   type              OnlineQuestionType
   text              String
+  textHtml          String? // صورت سوال غنی (HTML پاک‌سازی‌شده از مونتا)
   options           Json? // برای چندگزینه‌ای: ["گزینه ۱", "گزینه ۲", ...]
+  optionsHtml       Json? // گزینه‌های غنی (HTML پاک‌سازی‌شده از مونتا)
   correctOption     Int? // ایندکس گزینه صحیح (از صفر)
   imageData         String? // تصویر/شکل سوال (Data URL)
   answerText        String? // پاسخ تشریحی / توضیح پاسخ (از بانک سوال یا مونتا)
@@ -1067,7 +1069,9 @@ model QuestionBankItem {
   subtitle          String? // زیر عنوان
   type              OnlineQuestionType @default(MULTIPLE_CHOICE)
   text              String
+  textHtml          String? // صورت سوال غنی (HTML پاک‌سازی‌شده از مونتا)
   options           Json? // برای چندگزینه‌ای: ["گزینه ۱", "گزینه ۲", ...]
+  optionsHtml       Json? // گزینه‌های غنی (HTML پاک‌سازی‌شده از مونتا)
   correctOption     Int? // ایندکس گزینه صحیح (از صفر)
   difficulty        QuestionDifficulty @default(MEDIUM)
   imageData         String? // تصویر/شکل سوال (Data URL)

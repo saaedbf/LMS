@@ -33,6 +33,12 @@
   height: auto;
   max-width: 100%;
   vertical-align: baseline;
+  /* تصاویر فقط نمایشی هستند و نباید کلیک/درگ شوند */
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
 }
 
 .monta-answer table {
@@ -169,6 +175,24 @@
 .monta-answer .katex img {
   display: block;
   max-width: none;
+}
+
+/* ===== صورت سوال و گزینه‌ها (HTML مونتا) ===== */
+.monta-answer.monta-rich {
+  min-width: 0;
+}
+
+.monta-answer.monta-rich > :first-child {
+  margin-top: 0;
+}
+
+.monta-answer.monta-rich > :last-child {
+  margin-bottom: 0;
+}
+
+span.monta-answer.monta-rich {
+  display: inline-block;
+  max-width: 100%;
 }
 
 @media screen and (max-width: 768px) {

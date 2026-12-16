@@ -6,7 +6,8 @@ import { getScope } from "@/lib/auth-helpers";
 import { isScopeError } from "@/lib/auth-helpers-utils";
 import { PERMISSIONS } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
-import type { Prisma, OnlineQuestionType, QuestionDifficulty } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { OnlineQuestionType, QuestionDifficulty } from "@prisma/client";
 import { parseMontaHtml } from "@/lib/questionBank/montaParser";
 
 type ActionSuccess<T> = { status: "success"; data: T };
@@ -80,7 +81,9 @@ type ValidatedQuestion = {
   subtitle: string | null;
   type: OnlineQuestionType;
   text: string;
+  textHtml: string | null;
   options: string[] | null;
+  optionsHtml: string[] | null;
   correctOption: number | null;
   difficulty: QuestionDifficulty;
   imageData: string | null;
@@ -96,7 +99,9 @@ function validateQuestion(
     subtitle?: unknown;
     type?: unknown;
     text?: unknown;
+    textHtml?: unknown;
     options?: unknown;
+    optionsHtml?: unknown;
     correctOption?: unknown;
     difficulty?: unknown;
     imageData?: unknown;
@@ -126,7 +131,13 @@ function validateQuestion(
     throw new Error("حجم پاسخ تشریحی بیش از حد مجاز است");
   }
 
+  const textHtml = cleanNullable(input.textHtml);
+  if (textHtml && textHtml.length > 2_000_000) {
+    throw new Error("حجم HTML صورت سوال بیش از حد مجاز است");
+  }
+
   let optionsList: string[] | null = null;
+  let optionsHtmlList: string[] | null = null;
   let correctOption: number | null = null;
 
   if (type === "MULTIPLE_CHOICE") {
@@ -138,6 +149,19 @@ function validateQuestion(
       throw new Error("سوال چندگزینه‌ای باید حداقل دو گزینه داشته باشد");
     }
     optionsList = cleaned;
+
+    if (Array.isArray(input.optionsHtml)) {
+      const htmlList = input.optionsHtml.map(
+        (o) => cleanNullable(o) ?? "",
+      );
+      const total = htmlList.reduce((sum, item) => sum + item.length, 0);
+      if (total > 2_000_000) {
+        throw new Error("حجم HTML گزینه‌ها بیش از حد مجاز است");
+      }
+      if (htmlList.length === cleaned.length && htmlList.some(Boolean)) {
+        optionsHtmlList = htmlList;
+      }
+    }
 
     const idx =
       input.correctOption === null || input.correctOption === undefined
@@ -161,7 +185,9 @@ function validateQuestion(
     subtitle: cleanNullable(input.subtitle),
     type,
     text,
+    textHtml,
     options: optionsList,
+    optionsHtml: optionsHtmlList,
     correctOption,
     difficulty,
     imageData,
@@ -308,7 +334,11 @@ export async function listQuestionBankItems(filters: QuestionBankFilters = {}) {
       items: items.map((item) => ({
         id: item.id,
         text: item.text,
+        textHtml: item.textHtml,
         options: Array.isArray(item.options) ? (item.options as string[]) : [],
+        optionsHtml: Array.isArray(item.optionsHtml)
+          ? (item.optionsHtml as string[])
+          : [],
         correctOption: item.correctOption,
         difficulty: item.difficulty,
         type: item.type,
@@ -402,7 +432,11 @@ export async function getQuestionBankForExamDesign(
       items: items.map((item) => ({
         id: item.id,
         text: item.text,
+        textHtml: item.textHtml,
         options: Array.isArray(item.options) ? (item.options as string[]) : [],
+        optionsHtml: Array.isArray(item.optionsHtml)
+          ? (item.optionsHtml as string[])
+          : [],
         correctOption: item.correctOption,
         difficulty: item.difficulty,
         type: item.type,
@@ -429,7 +463,9 @@ export type QuestionBankInput = {
   subtitle?: string | null;
   type?: OnlineQuestionType;
   text: string;
+  textHtml?: string | null;
   options?: string[];
+  optionsHtml?: string[];
   correctOption?: number | null;
   difficulty?: QuestionDifficulty;
   imageData?: string | null;
@@ -454,7 +490,9 @@ export async function createQuestionBankItem(input: QuestionBankInput) {
         subtitle: validated.subtitle,
         type: validated.type,
         text: validated.text,
+        textHtml: validated.textHtml ?? undefined,
         options: validated.options ?? undefined,
+        optionsHtml: validated.optionsHtml ?? undefined,
         correctOption: validated.correctOption,
         difficulty: validated.difficulty,
         imageData: validated.imageData,
@@ -484,7 +522,7 @@ export async function updateQuestionBankItem(
   try {
     const existing = await prisma.questionBankItem.findUnique({
       where: { id },
-      select: { id: true, answerText: true },
+      select: { id: true, answerText: true, text: true, options: true },
     });
     if (!existing) return error("سوال یافت نشد");
 
@@ -494,6 +532,10 @@ export async function updateQuestionBankItem(
 
     const answerTextChanged =
       (validated.answerText ?? null) !== (existing.answerText ?? null);
+    const questionTextChanged = validated.text !== existing.text;
+    const optionsChanged =
+      JSON.stringify(validated.options ?? null) !==
+      JSON.stringify((existing.options as string[] | null) ?? null);
 
     await prisma.questionBankItem.update({
       where: { id },
@@ -504,7 +546,17 @@ export async function updateQuestionBankItem(
         subtitle: validated.subtitle,
         type: validated.type,
         text: validated.text,
+        ...(input.textHtml !== undefined
+          ? { textHtml: validated.textHtml }
+          : questionTextChanged
+            ? { textHtml: null }
+            : {}),
         options: validated.options ?? undefined,
+        ...(Array.isArray(input.optionsHtml)
+          ? { optionsHtml: validated.optionsHtml ?? undefined }
+          : optionsChanged
+            ? { optionsHtml: Prisma.DbNull }
+            : {}),
         correctOption: validated.correctOption,
         difficulty: validated.difficulty,
         imageData: validated.imageData,
@@ -619,7 +671,10 @@ export async function importQuestionBankFromHtml(input: {
           overrideSubtitle ?? q.subtitle ?? parsed.detectedSubtitle,
         type: "MULTIPLE_CHOICE" as OnlineQuestionType,
         text: q.text,
+        textHtml: q.textHtml,
         options: q.options,
+        optionsHtml:
+          q.optionsHtml.length === q.options.length ? q.optionsHtml : undefined,
         correctOption: q.correctOption,
         difficulty: q.difficulty,
         imageData: q.imageData,
