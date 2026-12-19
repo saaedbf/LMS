@@ -104,6 +104,8 @@ export default function StudentExamRunner({ examId }: { examId: string }) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
+  const examActive = Boolean(data) && !submitted;
+
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
@@ -190,6 +192,59 @@ export default function StudentExamRunner({ examId }: { examId: string }) {
     setResultScore(res.data.totalScore);
     toast.success("آزمون شما با موفقیت ثبت نهایی شد.");
   }, [data, submitted, examId]);
+
+  // محدودیت‌های امنیتی هنگام برگزاری آزمون: راست‌کلیک، کپی، درگ و کلیدهای خروجی/اسکرین‌شات
+  useEffect(() => {
+    if (!examActive) return;
+
+    const prevent = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    const handleSelectStart = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea")) return;
+      e.preventDefault();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+      const isBlocked =
+        key === "printscreen" ||
+        key === "f12" ||
+        (ctrlOrMeta && ["c", "x", "v", "p", "s", "u"].includes(key)) ||
+        (ctrlOrMeta &&
+          e.shiftKey &&
+          ["i", "j", "c", "k", "s"].includes(key)) ||
+        (e.metaKey && e.shiftKey && ["3", "4", "5"].includes(key));
+
+      if (isBlocked) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    document.addEventListener("contextmenu", prevent, true);
+    document.addEventListener("copy", prevent, true);
+    document.addEventListener("cut", prevent, true);
+    document.addEventListener("paste", prevent, true);
+    document.addEventListener("dragstart", prevent, true);
+    document.addEventListener("selectstart", handleSelectStart, true);
+    window.addEventListener("keydown", handleKeyDown, true);
+
+    return () => {
+      document.removeEventListener("contextmenu", prevent, true);
+      document.removeEventListener("copy", prevent, true);
+      document.removeEventListener("cut", prevent, true);
+      document.removeEventListener("paste", prevent, true);
+      document.removeEventListener("dragstart", prevent, true);
+      document.removeEventListener("selectstart", handleSelectStart, true);
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [examActive]);
 
   // ثبت خودکار پس از پایان زمان
   useEffect(() => {
@@ -378,7 +433,7 @@ export default function StudentExamRunner({ examId }: { examId: string }) {
   }).length;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 pb-8">
+    <div className="exam-secure mx-auto max-w-3xl space-y-4 pb-8">
       {/* هدر آزمون */}
       <div className="sticky top-0 z-20 rounded-xl border border-zinc-200 bg-white/95 p-4 shadow-sm backdrop-blur">
         <div className="flex flex-wrap items-center justify-between gap-2">

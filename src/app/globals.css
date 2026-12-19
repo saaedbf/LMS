@@ -208,6 +208,26 @@
   margin-top: 0.12em;
 }
 
+/* ===== محدودیت‌های امنیتی صفحه آزمون دانش‌آموز ===== */
+.exam-secure {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+.exam-secure input,
+.exam-secure textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media print {
+  .exam-secure {
+    display: none !important;
+  }
+}
+
 /* ===== چاپ برگه آزمون، دفترچه و پاسخ‌برگ A4 ===== */
 .exam-print-overlay {
   direction: rtl;

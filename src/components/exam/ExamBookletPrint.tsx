@@ -543,42 +543,27 @@ export default function ExamBookletPrint({
                   accent={accent}
                 />
               ))}
-
-              <div
-                className="exam-lesson-end-box"
-                style={{
-                  breakInside: "avoid",
-                  pageBreakInside: "avoid",
-                  marginTop: "1mm",
-                  marginBottom: "5mm",
-                  padding: "2.5mm 4mm",
-                  border: `1px solid ${accent}55`,
-                  borderRight: `4px solid ${accent}`,
-                  borderRadius: "2.5mm",
-                  background: `${accent}14`,
-                  color: accent,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "2mm",
-                  fontSize: "9.5pt",
-                  fontWeight: 700,
-                }}
-              >
-                <span
-                  style={{
-                    display: "inline-block",
-                    width: "2.4mm",
-                    height: "2.4mm",
-                    borderRadius: "999px",
-                    background: accent,
-                  }}
-                />
-                پایان سوالات درس {lesson.title}
-              </div>
             </div>
           );
         })}
+
+        <div
+          className="exam-end-box"
+          style={{
+            breakInside: "avoid",
+            pageBreakInside: "avoid",
+            marginTop: "2mm",
+            padding: "4mm 5mm",
+            borderRadius: "3mm",
+            background: "linear-gradient(90deg, #4338ca, #7c3aed)",
+            color: "#fff",
+            textAlign: "center",
+            fontSize: "12pt",
+            fontWeight: 800,
+          }}
+        >
+          پایان آزمون – با آرزوی موفقیت
+        </div>
       </div>
     </ExamPrintOverlay>
   );
