@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "react-toastify";
 import {
   ArrowRight,
+  BookOpen,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
@@ -24,10 +25,15 @@ import {
 } from "@/actions/examDesignActions";
 import DateTimeField from "@/components/exam/DateTimeField";
 import QuestionsEditor, {
+  makeId,
   totalScoreOfQuestions,
   validateAndBuildQuestionsPayload,
   type EditableQuestion,
 } from "@/components/exam/QuestionsEditor";
+import QuestionBankPicker, {
+  type BankPickedQuestion,
+} from "@/components/exam/QuestionBankPicker";
+import { mathTextToPlain } from "@/lib/questionBank/formatMathText";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 
 type BuilderClass = {
@@ -108,6 +114,7 @@ export default function TeacherExamBuilder({ schoolId }: { schoolId: number }) {
   const [isActive, setIsActive] = useState(true);
   const [questions, setQuestions] = useState<EditableQuestion[]>([]);
   const [creating, setCreating] = useState(false);
+  const [bankPickerOpen, setBankPickerOpen] = useState(false);
 
   const loadBuilder = async () => {
     setLoading(true);
@@ -201,12 +208,45 @@ export default function TeacherExamBuilder({ schoolId }: { schoolId: number }) {
     setLessonId("");
     setSelectedClassIds([]);
     setQuestions([]);
+    setBankPickerOpen(false);
   };
 
   const handleLessonChange = (value: string) => {
     setLessonId(value);
     setSelectedClassIds([]);
     setQuestions([]);
+    setBankPickerOpen(false);
+  };
+
+  const addQuestionsFromBank = (
+    lessonId: string,
+    picked: BankPickedQuestion[],
+    score: number,
+  ) => {
+    setQuestions((prev) => [
+      ...prev,
+      ...picked.map((q) => ({
+        tempId: makeId(),
+        darsPayeReshtehId: lessonId,
+        type: q.type,
+        text: mathTextToPlain(q.text),
+        textHtml: q.textHtml ?? null,
+        options:
+          Array.isArray(q.options) && q.options.length > 0
+            ? q.options.map((option) => mathTextToPlain(option))
+            : ["", "", "", ""],
+        optionsHtml:
+          Array.isArray(q.optionsHtml) && q.optionsHtml.length > 0
+            ? q.optionsHtml
+            : null,
+        correctOption: q.correctOption,
+        imageData: q.imageData,
+        answerText: q.answerText,
+        answerHtml: q.answerHtml ?? null,
+        score,
+      })),
+    ]);
+    toast.success(`${picked.length} سوال از بانک اضافه شد.`);
   };
 
   const resetForm = () => {
@@ -510,9 +550,22 @@ export default function TeacherExamBuilder({ schoolId }: { schoolId: number }) {
             </div>
 
             <div className="rounded-lg border border-zinc-200 p-3">
-              <h3 className="mb-3 text-xs font-bold text-zinc-700">
-                سوالات آزمون
-              </h3>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-zinc-700">
+                  سوالات آزمون
+                </h3>
+                {selectedLesson && (
+                  <button
+                    type="button"
+                    onClick={() => setBankPickerOpen(true)}
+                    disabled={creating}
+                    className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-300 bg-white px-3 py-1.5 text-xs font-medium text-fuchsia-700 hover:bg-fuchsia-50 disabled:opacity-50"
+                  >
+                    <BookOpen size={14} />
+                    افزودن از بانک سوال
+                  </button>
+                )}
+              </div>
               {selectedLesson ? (
                 <QuestionsEditor
                   lessonId={selectedLesson.darsPayeReshtehId}
@@ -695,6 +748,21 @@ export default function TeacherExamBuilder({ schoolId }: { schoolId: number }) {
           </div>
         )}
       </div>
+
+      {bankPickerOpen && selectedLesson && (
+        <QuestionBankPicker
+          lessonId={selectedLesson.darsPayeReshtehId}
+          lessonTitle={selectedLesson.title}
+          onClose={() => setBankPickerOpen(false)}
+          onAdd={(picked, score) =>
+            addQuestionsFromBank(
+              selectedLesson.darsPayeReshtehId,
+              picked,
+              score,
+            )
+          }
+        />
+      )}
     </div>
   );
 }

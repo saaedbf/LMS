@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth-server";
 import { getScope } from "@/lib/auth-helpers";
+import { getCurrentContext } from "@/actions/authActions";
 import { isScopeError } from "@/lib/auth-helpers-utils";
 import { PERMISSIONS } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
@@ -377,8 +378,34 @@ export async function getQuestionBankForExamDesign(
     search?: string | null;
   } = {},
 ) {
-  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
-  if (isScopeError(scope)) return error(scope.error);
+  const context = await getCurrentContext();
+  if (!context?.user) return error("ابتدا وارد حساب کاربری شوید");
+  if (!context.academicYearId) return error("سال تحصیلی فعال یافت نشد");
+
+  const role = context.role;
+  if (role !== "MANAGER" && role !== "DEPUTY" && role !== "TEACHER") {
+    return error("شما دسترسی لازم برای این عملیات را ندارید");
+  }
+
+  if (role === "TEACHER") {
+    const teacher = await prisma.teacher.findFirst({
+      where: { userId: context.user.id },
+      select: { id: true },
+    });
+    if (!teacher) return error("پروفایل معلم یافت نشد");
+
+    const assignment = await prisma.teacherAssignment.findFirst({
+      where: {
+        teacherId: teacher.id,
+        isActive: true,
+        academicYearId: context.academicYearId,
+        ...(context.schoolId ? { schoolId: context.schoolId } : {}),
+      },
+      select: { id: true },
+    });
+    if (!assignment) return error("شما به این مدرسه دسترسی ندارید");
+  }
+
   if (!darsPayeReshtehId) return error("درس مشخص نشده است");
 
   try {

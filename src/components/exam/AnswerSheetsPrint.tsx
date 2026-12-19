@@ -218,23 +218,35 @@ export default function AnswerSheetsPrint({
                     top: "26mm",
                     width: "182mm",
                     fontSize: "8.3pt",
-                    lineHeight: 1.65,
+                    lineHeight: 1.55,
                   }}
                 >
                   <div
                     style={{
+                      textAlign: "center",
+                      fontSize: "11.5pt",
+                      fontWeight: 800,
+                      color: "#111",
+                      marginBottom: "1mm",
+                    }}
+                  >
+                    {examTitle || "آزمون"}
+                  </div>
+                  <div
+                    style={{
                       display: "flex",
                       justifyContent: "space-between",
+                      alignItems: "center",
                       borderBottom: "1px solid #222",
-                      paddingBottom: "1.2mm",
+                      paddingBottom: "1mm",
                       marginBottom: "1.2mm",
                     }}
                   >
-                    <strong style={{ fontSize: "10pt" }}>
+                    <strong style={{ fontSize: "9.5pt" }}>
                       {schoolTitle || "مدرسه"}
                     </strong>
-                    <span>
-                      پاسخ‌برگ آزمون: <strong>{examTitle}</strong>
+                    <span style={{ fontSize: "8pt", color: "#333" }}>
+                      پاسخ‌برگ آزمون
                     </span>
                   </div>
                   <div

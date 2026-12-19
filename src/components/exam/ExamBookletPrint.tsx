@@ -97,12 +97,12 @@ export default function ExamBookletPrint({
   return (
     <ExamPrintOverlay
       title="دفترچه آزمون A4 (رنگی)"
-      hint="صفحه اول جلد و راهنمای آزمون است و سپس هر درس در صفحه‌ای جداگانه با رنگ اختصاصی چاپ می‌شود. برای چاپ رنگی، در پنجره چاپ گزینه Background graphics را فعال کنید."
+      hint="صفحه اول جلد و راهنمای آزمون است و سپس سوالات دروس به صورت پیوسته با رنگ اختصاصی هر درس چاپ می‌شود. برای چاپ رنگی، در پنجره چاپ گزینه Background graphics را فعال کنید."
       onClose={onClose}
     >
       {/* جلد دفترچه */}
       <div
-        className="exam-print-page"
+        className="exam-print-page exam-print-cover"
         style={{
           width: "210mm",
           minHeight: "297mm",
@@ -461,71 +461,106 @@ export default function ExamBookletPrint({
         </div>
       </div>
 
-      {/* صفحات دروس */}
-      {lessonsWithStart.map(({ lesson, startNumber }, lessonIdx) => {
-        const accent = LESSON_ACCENTS[lessonIdx % LESSON_ACCENTS.length];
-        return (
-          <div
-            key={lesson.id}
-            className="exam-print-page"
-            style={{
-              width: "210mm",
-              minHeight: "297mm",
-              padding: "12mm",
-              boxSizing: "border-box",
-              background: "#fff",
-              color: "#111",
-              direction: "rtl",
-              marginBottom: "6mm",
-            }}
-          >
-            <ExamPrintHeader
-              schoolTitle={schoolTitle}
-              lessonTitle={lesson.title}
-              gradeTitle={`${payeTitle}${reshtehTitle ? ` - ${reshtehTitle}` : ""}`}
-              startAt={startAt}
-              endAt={endAt}
-              durationMinutes={durationMinutes}
-              periodTitle={periodTitle}
-              accent={accent}
-            />
-            {lesson.questions.length === 0 ? (
-              <p
+      {/* روند پیوسته سوالات دروس؛ شکست صفحه فقط در صورت نیاز و پایان صفحه */}
+      <div
+        className="exam-print-flow"
+        style={{
+          width: "210mm",
+          boxSizing: "border-box",
+          padding: "12mm",
+          background: "#fff",
+          color: "#111",
+          direction: "rtl",
+          marginBottom: "6mm",
+        }}
+      >
+        {lessonsWithStart.map(({ lesson, startNumber }, lessonIdx) => {
+          const accent = LESSON_ACCENTS[lessonIdx % LESSON_ACCENTS.length];
+          const firstQuestion = lesson.questions[0];
+          const restQuestions = lesson.questions.slice(1);
+          return (
+            <div key={lesson.id} className="exam-print-lesson">
+              <div
                 style={{
-                  textAlign: "center",
-                  color: "#777",
-                  fontSize: "10pt",
+                  breakInside: "avoid",
+                  pageBreakInside: "avoid",
                 }}
               >
-                برای این درس سوالی ثبت نشده است.
-              </p>
-            ) : (
-              lesson.questions.map((q, idx) => (
-                <PrintQuestionItem
-                  key={q.id ?? `${lesson.id}-${idx}`}
-                  question={q}
-                  number={startNumber + idx}
+                <ExamPrintHeader
+                  schoolTitle={schoolTitle}
+                  lessonTitle={lesson.title}
+                  gradeTitle={`${payeTitle}${reshtehTitle ? ` - ${reshtehTitle}` : ""}`}
+                  startAt={startAt}
+                  endAt={endAt}
+                  durationMinutes={durationMinutes}
+                  periodTitle={periodTitle}
                   accent={accent}
                 />
-              ))
-            )}
-            <div
-              style={{
-                marginTop: "6mm",
-                borderTop: `1px dashed ${accent}`,
-                paddingTop: "2mm",
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "8pt",
-                color: accent,
-              }}
-            >
-              <span>{lesson.title}</span>
-              <span>پایان سوالات این درس</span>
+                {firstQuestion ? (
+                  <PrintQuestionItem
+                    key={firstQuestion.id ?? `${lesson.id}-0`}
+                    question={firstQuestion}
+                    number={startNumber}
+                    accent={accent}
+                  />
+                ) : (
+                  <p
+                    style={{
+                      textAlign: "center",
+                      color: "#777",
+                      fontSize: "10pt",
+                    }}
+                  >
+                    برای این درس سوالی ثبت نشده است.
+                  </p>
+                )}
+              </div>
+
+              {restQuestions.map((q, idx) => (
+                <PrintQuestionItem
+                  key={q.id ?? `${lesson.id}-${idx + 1}`}
+                  question={q}
+                  number={startNumber + idx + 1}
+                  accent={accent}
+                />
+              ))}
+
+              <div
+                className="exam-lesson-end-box"
+                style={{
+                  breakInside: "avoid",
+                  pageBreakInside: "avoid",
+                  marginTop: "1mm",
+                  marginBottom: "5mm",
+                  padding: "2.5mm 4mm",
+                  border: `1px solid ${accent}55`,
+                  borderRight: `4px solid ${accent}`,
+                  borderRadius: "2.5mm",
+                  background: `${accent}14`,
+                  color: accent,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "2mm",
+                  fontSize: "9.5pt",
+                  fontWeight: 700,
+                }}
+              >
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: "2.4mm",
+                    height: "2.4mm",
+                    borderRadius: "999px",
+                    background: accent,
+                  }}
+                />
+                پایان سوالات درس {lesson.title}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </ExamPrintOverlay>
   );
 }

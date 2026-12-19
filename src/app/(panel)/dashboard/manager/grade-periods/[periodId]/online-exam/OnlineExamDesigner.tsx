@@ -31,7 +31,7 @@ import {
 } from "@/actions/onlineExamActions";
 import QuestionBankPicker, {
   type BankPickedQuestion,
-} from "./QuestionBankPicker";
+} from "@/components/exam/QuestionBankPicker";
 import ExamSheetPrint from "@/components/exam/ExamSheetPrint";
 import ExamBookletPrint from "@/components/exam/ExamBookletPrint";
 import AnswerSheetsPrint from "@/components/exam/AnswerSheetsPrint";

@@ -9,6 +9,7 @@ import {
   PenLine,
 } from "lucide-react";
 import { getTeacherSchools } from "@/actions/teacherPanelActions";
+import { getTeacherDesignAssignments } from "@/actions/examDesignActions";
 
 type Props = {
   params: Promise<{ schoolId: string }>;
@@ -40,6 +41,10 @@ export default async function TeacherSchoolHomePage({ params }: Props) {
 
   const school = res.data.find((item: any) => item.schoolId === schoolId);
   if (!school) notFound();
+
+  const designRes = await getTeacherDesignAssignments(schoolId);
+  const hasDelegatedDesign =
+    designRes.status === "success" && designRes.data.items.length > 0;
 
   return (
     <div className="space-y-4">
@@ -122,27 +127,29 @@ export default async function TeacherSchoolHomePage({ params }: Props) {
           </p>
         </Link>
 
-        <Link
-          href={`/teacher/${schoolId}/designer`}
-          className="group flex flex-col rounded-xl border border-zinc-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md"
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-50 text-violet-600">
-              <PenLine size={28} />
+        {hasDelegatedDesign && (
+          <Link
+            href={`/teacher/${schoolId}/designer`}
+            className="group flex flex-col rounded-xl border border-zinc-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md"
+          >
+            <div className="flex items-start justify-between">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-50 text-violet-600">
+                <PenLine size={28} />
+              </div>
+              <ChevronLeft
+                size={20}
+                className="text-zinc-400 transition-transform group-hover:-translate-x-1"
+              />
             </div>
-            <ChevronLeft
-              size={20}
-              className="text-zinc-400 transition-transform group-hover:-translate-x-1"
-            />
-          </div>
-          <h2 className="mt-4 text-base font-bold text-zinc-800">
-            طراحی سوالات تفویضی
-          </h2>
-          <p className="mt-1 text-xs leading-6 text-zinc-500">
-            طراحی سوالات آزمون‌هایی که مدیر مدرسه به شما تفویض کرده و چاپ برگه
-            آزمون A4.
-          </p>
-        </Link>
+            <h2 className="mt-4 text-base font-bold text-zinc-800">
+              طراحی سوال تفویض شده
+            </h2>
+            <p className="mt-1 text-xs leading-6 text-zinc-500">
+              طراحی سوالات آزمون‌هایی که مدیر مدرسه به شما تفویض کرده و چاپ
+              برگه آزمون A4.
+            </p>
+          </Link>
+        )}
       </div>
 
       <Link

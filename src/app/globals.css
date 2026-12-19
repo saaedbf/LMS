@@ -235,6 +235,11 @@
     margin: 0;
   }
 
+  @page examBooklet {
+    size: A4 portrait;
+    margin: 12mm 0;
+  }
+
   html,
   body {
     margin: 0 !important;
@@ -290,7 +295,21 @@
     page-break-after: auto !important;
   }
 
-  .exam-print-page * {
+  .exam-print-flow {
+    page: examBooklet;
+    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 12mm !important;
+    background: #fff !important;
+  }
+
+  .exam-print-lesson {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .exam-print-page *,
+  .exam-print-flow * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

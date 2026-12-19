@@ -57,12 +57,6 @@ const EMPTY_FILTERS: Filters = {
   search: "",
 };
 
-const SOURCE_LABELS: Record<string, string> = {
-  manual: "دستی",
-  monta: "مونتا",
-  excel: "اکسل",
-};
-
 export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
   const [tab, setTab] = useState<"list" | "import">("list");
   const [draftFilters, setDraftFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -527,9 +521,6 @@ export default function QuestionBankComp({ meta }: { meta: QuestionBankMeta }) {
                     </span>
                     <span className="rounded-full bg-zinc-100 px-2 py-1 text-zinc-600">
                       {QUESTION_TYPE_LABELS[item.type]}
-                    </span>
-                    <span className="rounded-full bg-zinc-50 px-2 py-1 text-zinc-500">
-                      منبع: {SOURCE_LABELS[item.source] ?? item.source}
                     </span>
                   </div>
 

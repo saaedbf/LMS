@@ -16,6 +16,7 @@ import {
   getDesignDelegationData,
   saveDesignDelegationAssignments,
 } from "@/actions/examDesignActions";
+import SearchableSelect from "@/components/widgets/Elements/SearchableSelect";
 
 type DelegationData = {
   period: {
@@ -87,6 +88,15 @@ export default function DelegationManager({
       Object.values(selection).filter((teacherId) => teacherId.length > 0)
         .length,
     [selection],
+  );
+
+  const teacherOptions = useMemo(
+    () =>
+      (data?.teachers ?? []).map((teacher) => ({
+        id: teacher.id,
+        title: `${teacher.name} — ${teacher.schoolTitles.join("، ")} (${teacher.nationalCode})`,
+      })),
+    [data],
   );
 
   const dirty = useMemo(
@@ -254,24 +264,21 @@ export default function DelegationManager({
                   </div>
 
                   <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
-                    <select
+                    <SearchableSelect
+                      title="معلم طراح"
+                      options={teacherOptions}
                       value={selection[lesson.darsPayeReshtehId] || ""}
-                      onChange={(e) =>
+                      clearValue=""
+                      onChange={(value) =>
                         setSelection((prev) => ({
                           ...prev,
-                          [lesson.darsPayeReshtehId]: e.target.value,
+                          [lesson.darsPayeReshtehId]: value,
                         }))
                       }
-                      className="w-full rounded-lg border border-zinc-300 bg-white p-2 text-xs"
-                    >
-                      <option value="">بدون تفویض (طراحی توسط مدیر)</option>
-                      {data.teachers.map((teacher) => (
-                        <option key={teacher.id} value={teacher.id}>
-                          {teacher.name} — {teacher.schoolTitles.join("، ")} (
-                          {teacher.nationalCode})
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="بدون تفویض (طراحی توسط مدیر)"
+                      disabled={saving}
+                      wrapperClass="min-w-0"
+                    />
                     {selectedTeacher && (
                       <button
                         type="button"

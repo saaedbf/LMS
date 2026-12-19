@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "react-toastify";
 import {
   ArrowRight,
+  BookOpen,
   Clock,
   FileQuestion,
   Loader2,
@@ -19,10 +20,15 @@ import DateTimeField from "@/components/exam/DateTimeField";
 import ExamSheetPrint from "@/components/exam/ExamSheetPrint";
 import QuestionsEditor, {
   editableToPrintQuestions,
+  makeId,
   mapServerQuestionToEditable,
   validateAndBuildQuestionsPayload,
   type EditableQuestion,
 } from "@/components/exam/QuestionsEditor";
+import QuestionBankPicker, {
+  type BankPickedQuestion,
+} from "@/components/exam/QuestionBankPicker";
+import { mathTextToPlain } from "@/lib/questionBank/formatMathText";
 
 type DesignData = {
   period: {
@@ -83,6 +89,7 @@ export default function TeacherExamDesignEditor({
   const [questions, setQuestions] = useState<EditableQuestion[]>([]);
   const [saving, setSaving] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [bankPickerOpen, setBankPickerOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -305,9 +312,20 @@ export default function TeacherExamDesignEditor({
       </div>
 
       <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-3 text-sm font-bold text-zinc-800">
-          سوالات درس {data.lesson.title}
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-zinc-800">
+            سوالات درس {data.lesson.title}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setBankPickerOpen(true)}
+            disabled={saving}
+            className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-300 bg-white px-3 py-1.5 text-xs font-medium text-fuchsia-700 hover:bg-fuchsia-50 disabled:opacity-50"
+          >
+            <BookOpen size={14} />
+            افزودن از بانک سوال
+          </button>
+        </div>
         <QuestionsEditor
           lessonId={lessonId}
           questions={questions}
@@ -343,6 +361,40 @@ export default function TeacherExamDesignEditor({
           durationMinutes={Number(durationMinutes) || null}
           periodTitle={data.period.title}
           questions={editableToPrintQuestions(questions)}
+        />
+      )}
+
+      {bankPickerOpen && (
+        <QuestionBankPicker
+          lessonId={lessonId}
+          lessonTitle={data.lesson.title}
+          onClose={() => setBankPickerOpen(false)}
+          onAdd={(picked: BankPickedQuestion[], score: number) => {
+            setQuestions((prev) => [
+              ...prev,
+              ...picked.map((q) => ({
+                tempId: makeId(),
+                darsPayeReshtehId: lessonId,
+                type: q.type,
+                text: mathTextToPlain(q.text),
+                textHtml: q.textHtml ?? null,
+                options:
+                  Array.isArray(q.options) && q.options.length > 0
+                    ? q.options.map((option) => mathTextToPlain(option))
+                    : ["", "", "", ""],
+                optionsHtml:
+                  Array.isArray(q.optionsHtml) && q.optionsHtml.length > 0
+                    ? q.optionsHtml
+                    : null,
+                correctOption: q.correctOption,
+                imageData: q.imageData,
+                answerText: q.answerText,
+                answerHtml: q.answerHtml ?? null,
+                score,
+              })),
+            ]);
+            toast.success(`${picked.length} سوال از بانک اضافه شد.`);
+          }}
         />
       )}
     </div>
