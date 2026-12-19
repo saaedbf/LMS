@@ -1,0 +1,288 @@
+"use client";
+
+import ExamPrintOverlay from "./ExamPrintOverlay";
+import {
+  ANSWER_SHEET_BARCODE,
+  ANSWER_SHEET_FIDUCIALS,
+  buildAnswerSheetLayout,
+  getAnswerSheetPageCount,
+} from "@/lib/examScanner/layout";
+import {
+  barcodeRuns,
+  buildAnswerSheetToken,
+  encodeBarcodeBits,
+} from "@/lib/examScanner/barcode";
+import { convertGregorianToJalali } from "@/lib/dateUtils";
+
+function pad(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+function formatDate(value: string | Date | null | undefined) {
+  if (!value) return "-";
+  const d = value instanceof Date ? value : new Date(value);
+  if (isNaN(d.getTime())) return "-";
+  return convertGregorianToJalali(d);
+}
+
+function formatTime(value: string | Date | null | undefined) {
+  if (!value) return "-";
+  const d = value instanceof Date ? value : new Date(value);
+  if (isNaN(d.getTime())) return "-";
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function toFaDigits(value: number | string) {
+  return String(value).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+}
+
+export type AnswerSheetStudent = {
+  enrollmentId: string;
+  studentName: string;
+  nationalCode: string;
+  klassTitle: string;
+};
+
+export default function AnswerSheetsPrint({
+  onClose,
+  examId,
+  examTitle,
+  schoolTitle,
+  startAt,
+  endAt,
+  questionCount,
+  students,
+}: {
+  onClose: () => void;
+  examId: string;
+  examTitle: string;
+  schoolTitle: string;
+  startAt?: string | Date | null;
+  endAt?: string | Date | null;
+  questionCount: number;
+  students: AnswerSheetStudent[];
+}) {
+  const pageCount = getAnswerSheetPageCount(questionCount);
+
+  return (
+    <ExamPrintOverlay
+      title="پاسخ‌برگ‌های A4"
+      hint={`${students.length} دانش‌آموز • هر دانش‌آموز ${pageCount} صفحه • هر صفحه دارای بارکد و حباب‌های ۱ تا ۴ برای هر سوال`}
+      onClose={onClose}
+    >
+      {students.length === 0 ? (
+        <div
+          className="exam-print-page"
+          style={{
+            width: "210mm",
+            minHeight: "120mm",
+            padding: "20mm",
+            background: "#fff",
+            direction: "rtl",
+            textAlign: "center",
+            fontSize: "12pt",
+            color: "#555",
+          }}
+        >
+          دانش‌آموزی در کلاس‌های این آزمون ثبت‌نام نشده است.
+        </div>
+      ) : (
+        students.flatMap((student) =>
+          Array.from({ length: pageCount }, (_, pageIndex) => {
+            const token = buildAnswerSheetToken({
+              examId,
+              enrollmentId: student.enrollmentId,
+              page: pageIndex + 1,
+              pageCount,
+            });
+            const bits = encodeBarcodeBits(token);
+            const runs = barcodeRuns(bits);
+            const layout = buildAnswerSheetLayout(questionCount, pageIndex);
+
+            return (
+              <div
+                key={`${student.enrollmentId}-${pageIndex}`}
+                className="exam-print-page"
+                style={{
+                  width: "210mm",
+                  height: "297mm",
+                  position: "relative",
+                  overflow: "hidden",
+                  background: "#fff",
+                  color: "#111",
+                  direction: "rtl",
+                  marginBottom: "6mm",
+                  pageBreakAfter: "always",
+                }}
+              >
+                {/* نشانه‌های گوشه و حباب‌ها */}
+                <svg
+                  viewBox="0 0 210 297"
+                  width="210mm"
+                  height="297mm"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "210mm",
+                    height: "297mm",
+                  }}
+                >
+                  {ANSWER_SHEET_FIDUCIALS.map((f) => (
+                    <rect
+                      key={f.key}
+                      x={f.cx - f.size / 2}
+                      y={f.cy - f.size / 2}
+                      width={f.size}
+                      height={f.size}
+                      fill="#000"
+                    />
+                  ))}
+
+                  {layout.questionLabels.map((label) => (
+                    <text
+                      key={`lbl-${label.questionNumber}`}
+                      x={label.x}
+                      y={label.y + 2.2}
+                      fontSize="3.1"
+                      fontWeight="700"
+                      fill="#111"
+                    >
+                      {toFaDigits(label.questionNumber)}
+                    </text>
+                  ))}
+
+                  {layout.bubbles.map((b) => (
+                    <g key={`${b.questionNumber}-${b.optionIndex}`}>
+                      <circle
+                        cx={b.x}
+                        cy={b.y}
+                        r={b.r}
+                        fill="#fff"
+                        stroke="#111"
+                        strokeWidth="0.3"
+                      />
+                      <text
+                        x={b.x}
+                        y={b.y + 0.85}
+                        textAnchor="middle"
+                        fontSize="2.15"
+                        fill="#a1a1aa"
+                        fontWeight="600"
+                      >
+                        {toFaDigits(b.optionIndex + 1)}
+                      </text>
+                    </g>
+                  ))}
+                </svg>
+
+                {/* بارکد شناسایی */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: `${ANSWER_SHEET_BARCODE.x}mm`,
+                    top: `${ANSWER_SHEET_BARCODE.y}mm`,
+                    width: `${ANSWER_SHEET_BARCODE.width}mm`,
+                    height: `${ANSWER_SHEET_BARCODE.height}mm`,
+                    background: "#fff",
+                    padding: "1.2mm",
+                    boxSizing: "border-box",
+                    overflow: "hidden",
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 600 40"
+                    preserveAspectRatio="none"
+                    width="100%"
+                    height="100%"
+                    style={{ display: "block" }}
+                  >
+                    <rect x="0" y="0" width="600" height="40" fill="#fff" />
+                    {runs.map((run, i) => (
+                      <rect
+                        key={i}
+                        x={run.start}
+                        y="0"
+                        width={run.width}
+                        height="40"
+                        fill="#000"
+                      />
+                    ))}
+                  </svg>
+                </div>
+
+                {/* اطلاعات دانش‌آموز و آزمون */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: "14mm",
+                    top: "26mm",
+                    width: "182mm",
+                    fontSize: "8.3pt",
+                    lineHeight: 1.65,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      borderBottom: "1px solid #222",
+                      paddingBottom: "1.2mm",
+                      marginBottom: "1.2mm",
+                    }}
+                  >
+                    <strong style={{ fontSize: "10pt" }}>
+                      {schoolTitle || "مدرسه"}
+                    </strong>
+                    <span>
+                      پاسخ‌برگ آزمون: <strong>{examTitle}</strong>
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1.35fr 1fr 1fr",
+                      gap: "1mm 4mm",
+                    }}
+                  >
+                    <span>
+                      نام دانش‌آموز:{" "}
+                      <strong>{student.studentName}</strong>
+                    </span>
+                    <span>کد ملی: {student.nationalCode}</span>
+                    <span>کلاس: {student.klassTitle}</span>
+                    <span>تاریخ: {formatDate(startAt)}</span>
+                    <span>ساعت: {formatTime(startAt)}</span>
+                    <span>
+                      صفحه {toFaDigits(pageIndex + 1)} از{" "}
+                      {toFaDigits(pageCount)}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      marginTop: "1.5mm",
+                      paddingTop: "1mm",
+                      borderTop: "1px dashed #999",
+                      fontSize: "7.2pt",
+                      color: "#444",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "3mm",
+                    }}
+                  >
+                    <span>
+                      راهنما: برای هر سوال، گزینه صحیح (۱ تا ۴) را با مداد
+                      کاملاً پر کنید.
+                    </span>
+                    <span>
+                      {endAt ? `پایان آزمون: ${formatTime(endAt)}` : ""}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          }),
+        )
+      )}
+    </ExamPrintOverlay>
+  );
+}

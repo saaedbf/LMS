@@ -18,7 +18,7 @@ import {
   MdQuiz,
 } from "react-icons/md";
 import { FaAward, FaUserPlus } from "react-icons/fa";
-import { ClipboardCheck, FileText } from "lucide-react";
+import { ClipboardCheck, FileText, Printer } from "lucide-react";
 
 export type MenuItem = {
   title: string;
@@ -114,6 +114,16 @@ export const managerMenuItems: MenuItem[] = [
     icon: <MdGrade />,
     color: "text-amber-600",
     bgColor: "bg-amber-100",
+  },
+  {
+    title: "چاپ و اسکن آزمون",
+    href: "/dashboard/manager/exam-print",
+    spacing: false,
+    subMenu: false,
+    subMenuItems: [],
+    icon: <Printer />,
+    color: "text-indigo-600",
+    bgColor: "bg-indigo-100",
   },
   {
     title: " غیبت و تاخیر دانش آموزان",

@@ -74,6 +74,7 @@ model DarsPayeReshteh {
   onlineExams         OnlineExam[]
   onlineExamQuestions OnlineExamQuestion[]
   questionBankItems   QuestionBankItem[]
+  designAssignments   ExamDesignAssignment[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -379,6 +380,9 @@ model Teacher {
   assignments  TeacherAssignment[]
   classCourses ClassCourse[]
   absences     TeacherAbsence[] // ⬅️ اضافه شود
+  examDesignAssignments ExamDesignAssignment[]
+  designedOnlineExams   OnlineExam[] @relation("OnlineExamDesigner")
+  createdOnlineExams    OnlineExam[] @relation("OnlineExamCreator")
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
@@ -515,6 +519,8 @@ model GradePeriod {
   payeKeys             GradePeriodPayeKey[]
   studentExamAnswers   StudentExamAnswer[]
   onlineExams          OnlineExam[]
+  designAssignments    ExamDesignAssignment[]
+  isTeacherExamPeriod  Boolean            @default(false)
   // فیلدهای سیستمی
   lastEditedByUsername String?
 
@@ -931,6 +937,25 @@ model StudentExamAnswer {
 // ==========================================
 // آزمون آنلاین
 // ==========================================
+model ExamDesignAssignment {
+  id                   String @id @default(cuid())
+  gradePeriodId        String
+  darsPayeReshtehId    String
+  teacherId            String
+  lastEditedByUsername String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  gradePeriod     GradePeriod     @relation(fields: [gradePeriodId], references: [id], onDelete: Cascade)
+  darsPayeReshteh DarsPayeReshteh @relation(fields: [darsPayeReshtehId], references: [id], onDelete: Cascade)
+  teacher         Teacher         @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([gradePeriodId, darsPayeReshtehId])
+  @@index([teacherId])
+  @@map("exam_design_assignment")
+}
+
 enum OnlineQuestionType {
   MULTIPLE_CHOICE // چند گزینه‌ای
   FILL_BLANK // جای خالی
@@ -955,12 +980,16 @@ model OnlineExam {
   endAt                DateTime
   durationMinutes      Int
   isActive             Boolean  @default(true)
+  designerTeacherId    String?
+  createdByTeacherId   String?
   lastEditedByUsername String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   gradePeriod     GradePeriod      @relation(fields: [gradePeriodId], references: [id], onDelete: Cascade)
+  designerTeacher Teacher?         @relation("OnlineExamDesigner", fields: [designerTeacherId], references: [id], onDelete: SetNull)
+  createdByTeacher Teacher?         @relation("OnlineExamCreator", fields: [createdByTeacherId], references: [id], onDelete: SetNull)
   paye            Paye?            @relation(fields: [payeId], references: [id], onDelete: SetNull)
   reshtehTahsili  ReshtehTahsili?  @relation(fields: [reshtehTahsiliId], references: [id], onDelete: SetNull)
   klass           Klass?           @relation(fields: [klassId], references: [id], onDelete: Cascade)

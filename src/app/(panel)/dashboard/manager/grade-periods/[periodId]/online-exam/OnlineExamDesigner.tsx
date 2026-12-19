@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { toast } from "react-toastify";
 import DatePicker from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
@@ -15,16 +16,26 @@ import {
   CheckCircle2,
   BookOpen,
   Users,
+  Printer,
+  GripVertical,
+  UserCheck,
+  ScanLine,
+  Loader2,
 } from "lucide-react";
 
 import BackButton from "@/components/widgets/Elements/BackButton";
 import {
   getOnlineExamDesignData,
   saveOnlineExamDesign,
+  getExamPaperData,
 } from "@/actions/onlineExamActions";
 import QuestionBankPicker, {
   type BankPickedQuestion,
 } from "./QuestionBankPicker";
+import ExamSheetPrint from "@/components/exam/ExamSheetPrint";
+import ExamBookletPrint from "@/components/exam/ExamBookletPrint";
+import AnswerSheetsPrint from "@/components/exam/AnswerSheetsPrint";
+import type { PrintQuestion } from "@/components/exam/types";
 import { mathTextToPlain } from "@/lib/questionBank/formatMathText";
 
 type QType = "MULTIPLE_CHOICE" | "FILL_BLANK" | "DESCRIPTIVE" | "PHOTO";
@@ -76,7 +87,13 @@ type ServerGroup = {
   darsPayeReshtehId?: string;
   lessonTitle?: string;
   exam: ServerExam | null;
-  lessons: { id: string; title: string; klassTitles: string[] }[];
+  lessons: {
+    id: string;
+    title: string;
+    klassTitles: string[];
+    klassIds?: string[];
+    assignedTeacherName?: string | null;
+  }[];
 };
 
 type LocalQuestion = {
@@ -95,6 +112,7 @@ type LocalQuestion = {
 };
 
 type LocalGroup = Omit<ServerGroup, "exam"> & {
+  examId: string | null;
   startAt: Date | null;
   endAt: Date | null;
   durationMinutes: string;
@@ -213,6 +231,37 @@ export default function OnlineExamDesigner({
     lessonId: string;
     lessonTitle: string;
   } | null>(null);
+  const [schoolTitle, setSchoolTitle] = useState("");
+  const [printSheet, setPrintSheet] = useState<{
+    groupKey: string;
+    lessonId: string | null;
+  } | null>(null);
+  const [bookletGroupKey, setBookletGroupKey] = useState<string | null>(null);
+  const [printAnswers, setPrintAnswers] = useState<{
+    examId: string;
+    examTitle: string;
+    schoolTitle: string;
+    startAt: Date | string | null;
+    endAt: Date | string | null;
+    questionCount: number;
+    students: {
+      enrollmentId: string;
+      studentName: string;
+      nationalCode: string;
+      klassTitle: string;
+    }[];
+  } | null>(null);
+  const [loadingAnswersKey, setLoadingAnswersKey] = useState<string | null>(
+    null,
+  );
+  const [dragLesson, setDragLesson] = useState<{
+    groupKey: string;
+    lessonId: string;
+  } | null>(null);
+  const [dragOverLesson, setDragOverLesson] = useState<{
+    groupKey: string;
+    lessonId: string;
+  } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -226,11 +275,16 @@ export default function OnlineExamDesigner({
     }
 
     const data = res.data as {
-      period: { title: string; mode: "COLLECTIVE" | "SEPARATE" };
+      period: {
+        title: string;
+        mode: "COLLECTIVE" | "SEPARATE";
+        schoolTitle?: string;
+      };
       groups: ServerGroup[];
     };
     setPeriodTitle(data.period.title);
     setMode(data.period.mode);
+    setSchoolTitle(data.period.schoolTitle ?? "");
 
     setGroups(
       data.groups.map((g) => ({
@@ -245,6 +299,7 @@ export default function OnlineExamDesigner({
         darsPayeReshtehId: g.darsPayeReshtehId,
         lessonTitle: g.lessonTitle,
         lessons: g.lessons,
+        examId: g.exam?.id ?? null,
         startAt: g.exam ? new Date(g.exam.startAt) : null,
         endAt: g.exam ? new Date(g.exam.endAt) : null,
         durationMinutes: String(g.exam?.durationMinutes ?? 30),
@@ -281,6 +336,82 @@ export default function OnlineExamDesigner({
 
   const updateGroup = (key: string, updater: (g: LocalGroup) => LocalGroup) => {
     setGroups((prev) => prev.map((g) => (g.key === key ? updater(g) : g)));
+  };
+
+  const reorderLessons = (
+    groupKey: string,
+    sourceLessonId: string,
+    targetLessonId: string,
+  ) => {
+    if (sourceLessonId === targetLessonId) return;
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.key !== groupKey) return g;
+        const from = g.lessons.findIndex((l) => l.id === sourceLessonId);
+        const to = g.lessons.findIndex((l) => l.id === targetLessonId);
+        if (from < 0 || to < 0) return g;
+        const nextLessons = [...g.lessons];
+        const [moved] = nextLessons.splice(from, 1);
+        nextLessons.splice(to, 0, moved);
+        const orderedQuestions = nextLessons.flatMap((l) =>
+          g.questions.filter((q) => q.darsPayeReshtehId === l.id),
+        );
+        const leftovers = g.questions.filter(
+          (q) => !nextLessons.some((l) => l.id === q.darsPayeReshtehId),
+        );
+        return {
+          ...g,
+          lessons: nextLessons,
+          questions: [...orderedQuestions, ...leftovers],
+        };
+      }),
+    );
+  };
+
+  const openAnswerSheets = async (g: LocalGroup) => {
+    const examId = g.examId;
+    if (!examId) {
+      toast.error("برای چاپ پاسخ‌برگ ابتدا طراحی آزمون را ذخیره کنید.");
+      return;
+    }
+    setLoadingAnswersKey(g.key);
+    try {
+      const res = await getExamPaperData(examId);
+      if (res.status === "error") {
+        toast.error(res.error);
+        return;
+      }
+      const data = res.data as {
+        exam: {
+          schoolTitle: string;
+          startAt: string;
+          endAt: string;
+        };
+        questions: unknown[];
+        students: {
+          enrollmentId: string;
+          studentName: string;
+          nationalCode: string;
+          klassTitle: string;
+        }[];
+      };
+      setPrintAnswers({
+        examId,
+        examTitle:
+          g.mode === "COLLECTIVE"
+            ? `${g.payeTitle}${g.reshtehTitle ? ` - ${g.reshtehTitle}` : ""}`
+            : `${g.klassTitle ?? ""}${g.lessonTitle ? ` - ${g.lessonTitle}` : ""}`,
+        schoolTitle: data.exam.schoolTitle || schoolTitle,
+        startAt: g.startAt ?? data.exam.startAt,
+        endAt: g.endAt ?? data.exam.endAt,
+        questionCount: data.questions.length,
+        students: data.students,
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "خطا در دریافت اطلاعات پاسخ‌برگ");
+    } finally {
+      setLoadingAnswersKey(null);
+    }
   };
 
   const addQuestion = (key: string, lessonId: string) => {
@@ -391,7 +522,25 @@ export default function OnlineExamDesigner({
           return;
         }
 
-        const questions = g.questions.map((q) => {
+        // در حالت مجموعه‌ای، ترتیب سوالات بر اساس ترتیب دروس (پس از جابه‌جایی
+        // دستی) تعیین می‌شود تا ترتیب دروس نیز در سرور ذخیره شود.
+        const sourceQuestions =
+          g.mode === "COLLECTIVE"
+            ? [
+                ...g.lessons.flatMap((lesson) =>
+                  g.questions.filter(
+                    (q) => q.darsPayeReshtehId === lesson.id,
+                  ),
+                ),
+                ...g.questions.filter(
+                  (q) =>
+                    !g.lessons.some(
+                      (lesson) => lesson.id === q.darsPayeReshtehId,
+                    ),
+                ),
+              ]
+            : g.questions;
+        const questions = sourceQuestions.map((q) => {
           const text = q.text.trim();
           if (!text) {
             throw new Error("متن سوال نمی‌تواند خالی باشد.");
@@ -413,8 +562,9 @@ export default function OnlineExamDesigner({
             if (q.correctOption === null) {
               throw new Error("گزینه صحیح سوال چندگزینه‌ای را انتخاب کنید.");
             }
-            const correctText = q.options[q.correctOption]?.trim();
-            const idx = entries.findIndex((o) => o.text === correctText);
+            const idx = entries.findIndex(
+              (o) => o.index === q.correctOption,
+            );
             if (idx < 0) {
               throw new Error("گزینه صحیح سوال چندگزینه‌ای مشخص نشده است.");
             }
@@ -506,6 +656,37 @@ export default function OnlineExamDesigner({
     );
   }
 
+  const sheetGroup = printSheet
+    ? (groups.find((g) => g.key === printSheet.groupKey) ?? null)
+    : null;
+  const sheetLesson =
+    sheetGroup && printSheet?.lessonId
+      ? (sheetGroup.lessons.find((l) => l.id === printSheet.lessonId) ?? null)
+      : null;
+  const sheetQuestions: PrintQuestion[] = sheetGroup
+    ? (sheetLesson
+        ? sheetGroup.questions.filter(
+            (q) => q.darsPayeReshtehId === sheetLesson.id,
+          )
+        : sheetGroup.questions
+      ).map((q) => ({
+        id: q.tempId,
+        darsPayeReshtehId: q.darsPayeReshtehId,
+        type: q.type,
+        text: q.text,
+        textHtml: q.textHtml,
+        options: q.options,
+        optionsHtml: q.optionsHtml,
+        imageData: q.imageData,
+        answerText: q.answerText,
+        answerHtml: q.answerHtml,
+        score: q.score,
+      }))
+    : [];
+  const bookletGroup = bookletGroupKey
+    ? (groups.find((g) => g.key === bookletGroupKey) ?? null)
+    : null;
+
   return (
     <div className="space-y-4 pb-24">
       <div className="rounded-xl bg-gradient-to-l from-fuchsia-600 to-purple-500 p-5 text-white shadow-lg">
@@ -515,15 +696,26 @@ export default function OnlineExamDesigner({
           </div>
           <div>
             <h1 className="text-lg font-bold">طراحی آزمون آنلاین</h1>
-            <p className="mt-1 text-sm text-fuchsia-100">{periodTitle}</p>
+            <p className="mt-1 text-sm text-fuchsia-100">
+              {schoolTitle ? `${schoolTitle} • ${periodTitle}` : periodTitle}
+            </p>
           </div>
         </div>
       </div>
 
-      <BackButton
-        href="/dashboard/manager/grade-periods"
-        label="بازگشت به دوره‌های ثبت نمره"
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BackButton
+          href="/dashboard/manager/grade-periods"
+          label="بازگشت به دوره‌های ثبت نمره"
+        />
+        <Link
+          href={`/dashboard/manager/grade-periods/${gradePeriodId}/delegation`}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3.5 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+        >
+          <UserCheck size={15} />
+          تفویض طراحی به معلمان
+        </Link>
+      </div>
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-6 text-blue-800">
         {mode === "COLLECTIVE" ? (
@@ -576,20 +768,71 @@ export default function OnlineExamDesigner({
                     </p>
                   </div>
                 </div>
-                <label className="flex items-center gap-2 text-xs text-zinc-600">
-                  <input
-                    type="checkbox"
-                    checked={group.isActive}
-                    onChange={(e) =>
-                      updateGroup(group.key, (g) => ({
-                        ...g,
-                        isActive: e.target.checked,
-                      }))
+                <div className="flex flex-wrap items-center gap-2">
+                  {group.mode === "COLLECTIVE" && (
+                    <button
+                      type="button"
+                      onClick={() => setBookletGroupKey(group.key)}
+                      disabled={group.questions.length === 0}
+                      className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-fuchsia-700 hover:bg-fuchsia-50 disabled:opacity-50"
+                    >
+                      <Printer size={13} />
+                      چاپ دفترچه آزمون
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openAnswerSheets(group)}
+                    disabled={
+                      !group.examId || loadingAnswersKey === group.key
                     }
-                    className="h-4 w-4 rounded border-zinc-300 text-emerald-600"
-                  />
-                  آزمون فعال باشد
-                </label>
+                    title={
+                      !group.examId
+                        ? "برای چاپ پاسخ‌برگ ابتدا طراحی را ذخیره کنید"
+                        : ""
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                  >
+                    {loadingAnswersKey === group.key ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Printer size={13} />
+                    )}
+                    چاپ پاسخ‌برگ
+                  </button>
+                  {group.examId && (
+                    <>
+                      <Link
+                        href={`/dashboard/manager/exams/${group.examId}/print`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                      >
+                        <Printer size={13} />
+                        چاپ برگه و پاسخ‌برگ
+                      </Link>
+                      <Link
+                        href={`/dashboard/manager/exams/${group.examId}/scan`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-sky-700 hover:bg-sky-50"
+                      >
+                        <ScanLine size={13} />
+                        اسکن پاسخ‌برگ‌ها
+                      </Link>
+                    </>
+                  )}
+                  <label className="flex items-center gap-2 text-xs text-zinc-600">
+                    <input
+                      type="checkbox"
+                      checked={group.isActive}
+                      onChange={(e) =>
+                        updateGroup(group.key, (g) => ({
+                          ...g,
+                          isActive: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-emerald-600"
+                    />
+                    آزمون فعال باشد
+                  </label>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 border-b border-zinc-100 p-4 sm:grid-cols-3">
@@ -631,27 +874,124 @@ export default function OnlineExamDesigner({
               </div>
 
               <div className="space-y-4 p-4">
+                {group.mode === "COLLECTIVE" && group.lessons.length > 1 && (
+                  <p className="rounded-lg bg-zinc-50 px-3 py-2 text-[11px] text-zinc-500">
+                    برای تغییر ترتیب دروس در آزمون و دفترچه چاپی، دستگیره کنار
+                    نام هر درس را بکشید و در جای دلخواه رها کنید.
+                  </p>
+                )}
                 {group.lessons.map((lesson) => {
                   const lessonQuestions = group.questions.filter(
                     (q) => q.darsPayeReshtehId === lesson.id,
                   );
+                  const isDragTarget =
+                    dragOverLesson?.groupKey === group.key &&
+                    dragOverLesson?.lessonId === lesson.id;
+                  const isDragging =
+                    dragLesson?.groupKey === group.key &&
+                    dragLesson?.lessonId === lesson.id;
                   return (
                     <div
                       key={lesson.id}
-                      className="rounded-lg border border-zinc-200"
+                      onDragOver={(e) => {
+                        if (group.mode !== "COLLECTIVE") return;
+                        if (
+                          !dragLesson ||
+                          dragLesson.groupKey !== group.key
+                        )
+                          return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (
+                          dragOverLesson?.groupKey !== group.key ||
+                          dragOverLesson?.lessonId !== lesson.id
+                        ) {
+                          setDragOverLesson({
+                            groupKey: group.key,
+                            lessonId: lesson.id,
+                          });
+                        }
+                      }}
+                      onDrop={(e) => {
+                        if (group.mode !== "COLLECTIVE") return;
+                        e.preventDefault();
+                        if (
+                          dragLesson &&
+                          dragLesson.groupKey === group.key &&
+                          dragLesson.lessonId !== lesson.id
+                        ) {
+                          reorderLessons(
+                            group.key,
+                            dragLesson.lessonId,
+                            lesson.id,
+                          );
+                        }
+                        setDragLesson(null);
+                        setDragOverLesson(null);
+                      }}
+                      className={`rounded-lg border bg-white ${
+                        isDragTarget
+                          ? "border-fuchsia-400 ring-2 ring-fuchsia-200"
+                          : "border-zinc-200"
+                      } ${isDragging ? "opacity-60" : ""}`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 bg-zinc-50/70 p-3">
-                        <div className="flex flex-col">
-                          <span className="text-sm font-semibold text-zinc-800">
-                            {lesson.title}
-                          </span>
-                          {lesson.klassTitles.length > 0 && (
-                            <span className="mt-0.5 text-[10px] text-zinc-500">
-                              کلاس‌ها: {lesson.klassTitles.join("، ")}
+                        <div className="flex items-start gap-2">
+                          {group.mode === "COLLECTIVE" && (
+                            <span
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.effectAllowed = "move";
+                                e.dataTransfer.setData(
+                                  "text/plain",
+                                  `${group.key}::${lesson.id}`,
+                                );
+                                setDragLesson({
+                                  groupKey: group.key,
+                                  lessonId: lesson.id,
+                                });
+                              }}
+                              onDragEnd={() => {
+                                setDragLesson(null);
+                                setDragOverLesson(null);
+                              }}
+                              title="برای تغییر ترتیب درس بکشید"
+                              className="mt-0.5 inline-flex cursor-grab items-center rounded p-1 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 active:cursor-grabbing"
+                            >
+                              <GripVertical size={16} />
                             </span>
                           )}
+                          <div className="flex flex-col">
+                            <span className="text-sm font-semibold text-zinc-800">
+                              {lesson.title}
+                            </span>
+                            {lesson.assignedTeacherName && (
+                              <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
+                                <UserCheck size={11} />
+                                طراح: {lesson.assignedTeacherName}
+                              </span>
+                            )}
+                            {lesson.klassTitles.length > 0 && (
+                              <span className="mt-0.5 text-[10px] text-zinc-500">
+                                کلاس‌ها: {lesson.klassTitles.join("، ")}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPrintSheet({
+                                groupKey: group.key,
+                                lessonId: lesson.id,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                          >
+                            <Printer size={14} />
+                            چاپ برگه این درس
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -960,6 +1300,69 @@ export default function OnlineExamDesigner({
               score,
             )
           }
+        />
+      )}
+
+      {sheetGroup && (
+        <ExamSheetPrint
+          onClose={() => setPrintSheet(null)}
+          schoolTitle={schoolTitle || "مدرسه"}
+          lessonTitle={
+            sheetLesson?.title ||
+            sheetGroup.lessonTitle ||
+            `${sheetGroup.payeTitle} - ${sheetGroup.reshtehTitle}`
+          }
+          gradeTitle={`${sheetGroup.payeTitle}${sheetGroup.reshtehTitle ? ` - ${sheetGroup.reshtehTitle}` : ""}${sheetGroup.mode === "SEPARATE" && sheetGroup.klassTitle ? ` - ${sheetGroup.klassTitle}` : ""}`}
+          startAt={sheetGroup.startAt}
+          endAt={sheetGroup.endAt}
+          durationMinutes={Number(sheetGroup.durationMinutes) || null}
+          periodTitle={periodTitle}
+          questions={sheetQuestions}
+        />
+      )}
+
+      {bookletGroup && (
+        <ExamBookletPrint
+          onClose={() => setBookletGroupKey(null)}
+          schoolTitle={schoolTitle || "مدرسه"}
+          periodTitle={periodTitle}
+          payeTitle={bookletGroup.payeTitle}
+          reshtehTitle={bookletGroup.reshtehTitle}
+          startAt={bookletGroup.startAt}
+          endAt={bookletGroup.endAt}
+          durationMinutes={Number(bookletGroup.durationMinutes) || null}
+          lessons={bookletGroup.lessons.map((lesson) => ({
+            id: lesson.id,
+            title: lesson.title,
+            questions: bookletGroup.questions
+              .filter((q) => q.darsPayeReshtehId === lesson.id)
+              .map((q) => ({
+                id: q.tempId,
+                darsPayeReshtehId: q.darsPayeReshtehId,
+                type: q.type,
+                text: q.text,
+                textHtml: q.textHtml,
+                options: q.options,
+                optionsHtml: q.optionsHtml,
+                imageData: q.imageData,
+                answerText: q.answerText,
+                answerHtml: q.answerHtml,
+                score: q.score,
+              })),
+          }))}
+        />
+      )}
+
+      {printAnswers && (
+        <AnswerSheetsPrint
+          onClose={() => setPrintAnswers(null)}
+          examId={printAnswers.examId}
+          examTitle={printAnswers.examTitle}
+          schoolTitle={printAnswers.schoolTitle}
+          startAt={printAnswers.startAt}
+          endAt={printAnswers.endAt}
+          questionCount={printAnswers.questionCount}
+          students={printAnswers.students}
         />
       )}
     </div>

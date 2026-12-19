@@ -56,6 +56,16 @@ type DesignExamInput = {
 // ابزارهای مشترک
 // ==========================================
 
+async function getShiftSchoolIds(schoolId: number) {
+  const school = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: { id: true, oppositeSchoolId: true },
+  });
+  const ids = [schoolId];
+  if (school?.oppositeSchoolId) ids.push(school.oppositeSchoolId);
+  return Array.from(new Set(ids));
+}
+
 async function getStudentEnrollment() {
   const context = await getCurrentContext();
   if (!context?.user || !context.schoolId || !context.academicYearId) {
@@ -92,6 +102,19 @@ function getExamAccessCondition(enrollment: {
         mode: "COLLECTIVE" as const,
         payeId: enrollment.payeId,
         reshtehTahsiliId: enrollment.reshtehTahsiliId,
+        // دانش‌آموز باید در کلاس یکی از درس‌های همین پایه/رشته در دوره باشد
+        // (حتی کلاس‌های نوبت مخالف مدرسه).
+        gradePeriod: {
+          lessonPeriods: {
+            some: {
+              klassId: enrollment.klassId,
+              darsPayeReshteh: {
+                payeId: enrollment.payeId,
+                reshtehTahsiliId: enrollment.reshtehTahsiliId,
+              },
+            },
+          },
+        },
       },
       {
         mode: "SEPARATE" as const,
@@ -287,6 +310,14 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
         academicYearId: scope.academicYearId,
       },
       include: {
+        school: { select: { id: true, title: true } },
+        designAssignments: {
+          include: {
+            teacher: {
+              select: { id: true, firstName: true, lastName: true },
+            },
+          },
+        },
         lessonPeriods: {
           include: {
             klass: {
@@ -295,6 +326,7 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
                 title: true,
                 payeId: true,
                 reshtehTahsiliId: true,
+                schoolId: true,
               },
             },
             darsPayeReshteh: {
@@ -320,6 +352,13 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
       return error("برای این دوره آزمون آنلاین فعال نشده است");
     }
 
+    const assignedByLesson = new Map(
+      period.designAssignments.map((a) => [
+        a.darsPayeReshtehId,
+        `${a.teacher.firstName} ${a.teacher.lastName}`.trim(),
+      ]),
+    );
+
     type LessonInfo = {
       id: string;
       title: string;
@@ -329,6 +368,7 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
       reshtehTitle: string;
       klassIds: string[];
       klassTitles: string[];
+      assignedTeacherName: string | null;
     };
 
     // درس‌های یکتا به همراه کلاس‌هایشان
@@ -346,6 +386,7 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
           reshtehTitle: d.reshtehTahsili.title,
           klassIds: [],
           klassTitles: [],
+          assignedTeacherName: assignedByLesson.get(d.id) ?? null,
         };
         lessonMap.set(d.id, entry);
       }
@@ -432,22 +473,45 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
           id: period.id,
           title: period.title,
           mode: period.onlineExamMode,
+          schoolId: period.schoolId,
+          schoolTitle: period.school.title,
         },
-        groups: Array.from(groupMap.values()).map((g) => ({
-          key: g.key,
-          mode: "COLLECTIVE" as const,
-          payeId: g.payeId,
-          payeTitle: g.payeTitle,
-          reshtehTahsiliId: g.reshtehTahsiliId,
-          reshtehTitle: g.reshtehTitle,
-          klassTitle: null,
-          exam: g.exam,
-          lessons: g.lessonInfos.map((l) => ({
-            id: l.id,
-            title: l.title,
-            klassTitles: l.klassTitles,
-          })),
-        })),
+        groups: Array.from(groupMap.values()).map((g) => {
+          const exam = g.exam;
+          // ترتیب دروس در حالت مجموعه‌ای بر اساس ترتیب سوالات ذخیره‌شده
+          // (ناشی از جابه‌جایی دستی دروس) تعیین می‌شود.
+          const orderByLesson = new Map<string, number>();
+          for (const q of exam?.questions ?? []) {
+            if (!orderByLesson.has(q.darsPayeReshtehId)) {
+              orderByLesson.set(q.darsPayeReshtehId, q.order);
+            }
+          }
+          const lessons = [...g.lessonInfos].sort((a, b) => {
+            const oa = orderByLesson.get(a.id);
+            const ob = orderByLesson.get(b.id);
+            if (oa !== undefined && ob !== undefined) return oa - ob;
+            if (oa !== undefined) return -1;
+            if (ob !== undefined) return 1;
+            return a.title.localeCompare(b.title, "fa");
+          });
+          return {
+            key: g.key,
+            mode: "COLLECTIVE" as const,
+            payeId: g.payeId,
+            payeTitle: g.payeTitle,
+            reshtehTahsiliId: g.reshtehTahsiliId,
+            reshtehTitle: g.reshtehTitle,
+            klassTitle: null,
+            exam,
+            lessons: lessons.map((l) => ({
+              id: l.id,
+              title: l.title,
+              klassIds: l.klassIds,
+              klassTitles: l.klassTitles,
+              assignedTeacherName: l.assignedTeacherName,
+            })),
+          };
+        }),
       });
     }
 
@@ -477,7 +541,9 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
             {
               id: d.id,
               title: d.reshtehTadris.title,
+              klassIds: [lp.klassId],
               klassTitles: [lp.klass.title],
+              assignedTeacherName: assignedByLesson.get(d.id) ?? null,
             },
           ],
         };
@@ -496,6 +562,8 @@ export async function getOnlineExamDesignData(gradePeriodId: string) {
         id: period.id,
         title: period.title,
         mode: period.onlineExamMode,
+        schoolId: period.schoolId,
+        schoolTitle: period.school.title,
       },
       groups,
     });
@@ -788,6 +856,8 @@ export async function saveOnlineExamDesign(
 
     revalidatePath(ONLINE_EXAM_ROUTE);
     revalidatePath(`${ONLINE_EXAM_ROUTE}/${gradePeriodId}/online-exam`);
+    revalidatePath("/student");
+    revalidatePath("/student/exams");
     return success({ count: prepared.length });
   } catch (err: any) {
     console.error("saveOnlineExamDesign error:", err);
@@ -802,7 +872,9 @@ export async function saveOnlineExamDesign(
 // دانش‌آموز: لیست آزمون‌ها
 // ==========================================
 
-export async function getStudentOnlineExams() {
+export async function getStudentOnlineExams(options?: {
+  teacherOnly?: boolean;
+}) {
   const enrollment = await getStudentEnrollment();
   if (!enrollment) return success({ items: [], now: new Date().toISOString() });
 
@@ -811,8 +883,10 @@ export async function getStudentOnlineExams() {
     const exams = await prisma.onlineExam.findMany({
       where: {
         isActive: true,
+        ...(options?.teacherOnly
+          ? { createdByTeacherId: { not: null } }
+          : { createdByTeacherId: null }),
         gradePeriod: {
-          schoolId: enrollment.schoolId,
           academicYearId: enrollment.academicYearId,
           isActive: true,
           hasOnlineExam: true,
@@ -888,8 +962,11 @@ export async function getStudentOnlineExams() {
 
       return {
         id: exam.id,
-        title: exam.gradePeriod.title,
+        title: exam.createdByTeacherId
+          ? `${exam.klass?.title ?? ""} - ${exam.darsPayeReshteh?.reshtehTadris.title ?? ""}`
+          : exam.gradePeriod.title,
         mode: exam.mode,
+        isTeacherExam: !!exam.createdByTeacherId,
         startAt: exam.startAt.toISOString(),
         endAt: exam.endAt.toISOString(),
         durationMinutes: exam.durationMinutes,
@@ -932,7 +1009,6 @@ async function getAccessibleExamForStudent(examId: string) {
       id: examId,
       isActive: true,
       gradePeriod: {
-        schoolId: enrollment.schoolId,
         academicYearId: enrollment.academicYearId,
         isActive: true,
         hasOnlineExam: true,
@@ -1324,11 +1400,12 @@ async function getTeacherContext(schoolId: number) {
     return { status: "error" as const, error: "پروفایل معلم یافت نشد" };
   }
 
+  const schoolIds = await getShiftSchoolIds(schoolId);
   const classCourses = await prisma.classCourse.findMany({
     where: {
       teacherId: teacher.id,
       klass: {
-        schoolId,
+        schoolId: { in: schoolIds },
         academicYearId: assignment.academicYearId,
       },
     },
@@ -1352,6 +1429,7 @@ async function getTeacherContext(schoolId: number) {
     assignment,
     teacher,
     courses,
+    schoolIds,
   };
 }
 
@@ -1363,7 +1441,7 @@ export async function getTeacherOnlineExams(schoolId: number) {
     const exams = await prisma.onlineExam.findMany({
       where: {
         gradePeriod: {
-          schoolId,
+          schoolId: { in: ctx.schoolIds },
           academicYearId: ctx.assignment.academicYearId,
           isActive: true,
           hasOnlineExam: true,
@@ -1481,7 +1559,7 @@ async function getExamWithTeacherAccess(schoolId: number, examId: string) {
     where: {
       id: examId,
       gradePeriod: {
-        schoolId,
+        schoolId: { in: ctx.schoolIds },
         academicYearId: ctx.assignment.academicYearId,
       },
     },
@@ -1957,5 +2035,523 @@ export async function getStudentExamReview(examId: string) {
   } catch (err) {
     console.error("getStudentExamReview error:", err);
     return error("خطا در دریافت پاسخ‌های آزمون");
+  }
+}
+
+// ==========================================
+// چاپ آزمون و پاسخ‌برگ / اسکن پاسخ‌برگ‌ها
+// ==========================================
+
+async function loadExamForStaff(examId: string) {
+  const context = await getCurrentContext();
+  if (!context?.user) {
+    return { status: "error" as const, error: "ابتدا وارد حساب کاربری شوید" };
+  }
+
+  const exam = await prisma.onlineExam.findUnique({
+    where: { id: examId },
+    include: {
+      gradePeriod: {
+        include: { school: { select: { id: true, title: true } } },
+      },
+      paye: { select: { id: true, title: true } },
+      reshtehTahsili: { select: { id: true, title: true } },
+      klass: { select: { id: true, title: true } },
+      darsPayeReshteh: {
+        include: { reshtehTadris: { select: { id: true, title: true } } },
+      },
+      questions: {
+        orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+        include: {
+          darsPayeReshteh: {
+            include: { reshtehTadris: { select: { id: true, title: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!exam) return { status: "error" as const, error: "آزمون یافت نشد" };
+
+  const period = exam.gradePeriod;
+  const isManagerRole = context.role === "MANAGER" || context.role === "DEPUTY";
+  let teacher: { id: string } | null = null;
+  let teacherCourses: { klassId: string; darsPayeReshtehId: string }[] = [];
+  let isOwner = isManagerRole;
+
+  if (isManagerRole) {
+    if (!context.schoolId || !context.academicYearId) {
+      return { status: "error" as const, error: "دسترسی مجاز نیست" };
+    }
+    if (period.academicYearId !== context.academicYearId) {
+      return { status: "error" as const, error: "شما به این آزمون دسترسی ندارید" };
+    }
+    const contextShiftIds = await getShiftSchoolIds(context.schoolId);
+    const periodShiftIds = await getShiftSchoolIds(period.schoolId);
+    if (
+      !contextShiftIds.includes(period.schoolId) &&
+      !periodShiftIds.includes(context.schoolId)
+    ) {
+      return { status: "error" as const, error: "شما به این آزمون دسترسی ندارید" };
+    }
+  } else if (context.role === "TEACHER") {
+    teacher = await prisma.teacher.findFirst({
+      where: { userId: context.user.id },
+      select: { id: true },
+    });
+    if (!teacher) {
+      return { status: "error" as const, error: "پروفایل معلم یافت نشد" };
+    }
+
+    const periodSchoolIds = await getShiftSchoolIds(period.schoolId);
+    const assignments = await prisma.teacherAssignment.findMany({
+      where: {
+        teacherId: teacher.id,
+        isActive: true,
+        academicYearId: period.academicYearId,
+        schoolId: { in: periodSchoolIds },
+      },
+      select: { schoolId: true },
+    });
+    if (assignments.length === 0) {
+      return { status: "error" as const, error: "شما به این آزمون دسترسی ندارید" };
+    }
+
+    const courses = await prisma.classCourse.findMany({
+      where: {
+        teacherId: teacher.id,
+        klass: { academicYearId: period.academicYearId },
+      },
+      select: { klassId: true, darsPayeReshtehId: true },
+    });
+    teacherCourses = courses;
+
+    isOwner =
+      exam.createdByTeacherId === teacher.id ||
+      exam.designerTeacherId === teacher.id;
+    const teachesExam =
+      exam.mode === "SEPARATE"
+        ? courses.some(
+            (c) =>
+              c.klassId === exam.klassId &&
+              c.darsPayeReshtehId === exam.darsPayeReshtehId,
+          )
+        : courses.some((c) =>
+            exam.questions.some(
+              (q) => q.darsPayeReshtehId === c.darsPayeReshtehId,
+            ),
+          );
+    if (!isOwner && !teachesExam) {
+      return { status: "error" as const, error: "شما به این آزمون دسترسی ندارید" };
+    }
+  } else {
+    return { status: "error" as const, error: "دسترسی مجاز نیست" };
+  }
+
+  let targetKlassIds: string[] = [];
+  if (exam.mode === "SEPARATE") {
+    targetKlassIds = exam.klassId ? [exam.klassId] : [];
+  } else {
+    const lessonPeriods = await prisma.gradePeriodLesson.findMany({
+      where: {
+        gradePeriodId: period.id,
+        darsPayeReshteh: {
+          payeId: exam.payeId ?? -1,
+          reshtehTahsiliId: exam.reshtehTahsiliId ?? -1,
+        },
+      },
+      select: { klassId: true },
+    });
+    targetKlassIds = Array.from(new Set(lessonPeriods.map((lp) => lp.klassId)));
+  }
+
+  // معلم فقط دانش‌آموزان کلاس‌هایی را می‌بیند که خودش در درس(های) این آزمون
+  // تدریس می‌کند؛ حتی اگر طراح تفویضی یا طراح آزمون باشد.
+  if (teacher) {
+    const examLessonIds = new Set(
+      exam.questions.map((q) => q.darsPayeReshtehId),
+    );
+    const allowedKlassIds = new Set(
+      teacherCourses
+        .filter((c) =>
+          exam.mode === "SEPARATE"
+            ? c.klassId === exam.klassId &&
+              c.darsPayeReshtehId === exam.darsPayeReshtehId
+            : examLessonIds.has(c.darsPayeReshtehId),
+        )
+        .map((c) => c.klassId),
+    );
+    targetKlassIds = targetKlassIds.filter((id) => allowedKlassIds.has(id));
+  }
+
+  const students = targetKlassIds.length
+    ? await prisma.studentEnrollment.findMany({
+        where: {
+          klassId: { in: targetKlassIds },
+          academicYearId: period.academicYearId,
+        },
+        include: {
+          student: {
+            select: {
+              firstName: true,
+              lastName: true,
+              nationalCode: true,
+            },
+          },
+          klass: { select: { id: true, title: true } },
+        },
+        orderBy: [
+          { klass: { title: "asc" } },
+          { student: { lastName: "asc" } },
+          { student: { firstName: "asc" } },
+        ],
+      })
+    : [];
+
+  return {
+    status: "success" as const,
+    context,
+    teacher,
+    isOwner,
+    exam,
+    period,
+    students,
+  };
+}
+
+export async function getManagerExamPrintList() {
+  try {
+    const context = await getCurrentContext();
+    if (!context?.user) return error("ابتدا وارد حساب کاربری شوید");
+    if (context.role !== "MANAGER" && context.role !== "DEPUTY") {
+      return error("دسترسی مجاز نیست");
+    }
+    if (!context.schoolId || !context.academicYearId) {
+      return error("دسترسی مجاز نیست");
+    }
+
+    const contextShiftIds = await getShiftSchoolIds(context.schoolId);
+    const shiftSchools = await prisma.school.findMany({
+      where: { id: { in: contextShiftIds } },
+      select: { oppositeSchoolId: true },
+    });
+    const candidateIds = Array.from(
+      new Set([
+        ...contextShiftIds,
+        ...shiftSchools
+          .map((s) => s.oppositeSchoolId)
+          .filter((id): id is number => typeof id === "number"),
+      ]),
+    );
+    const schoolIds: number[] = [];
+    for (const candidateId of candidateIds) {
+      if (contextShiftIds.includes(candidateId)) {
+        schoolIds.push(candidateId);
+        continue;
+      }
+      const candidateShiftIds = await getShiftSchoolIds(candidateId);
+      if (candidateShiftIds.includes(context.schoolId)) {
+        schoolIds.push(candidateId);
+      }
+    }
+
+    const periods = await prisma.gradePeriod.findMany({
+      where: {
+        academicYearId: context.academicYearId,
+        schoolId: { in: schoolIds },
+      },
+      include: {
+        school: { select: { title: true } },
+        onlineExams: {
+          include: {
+            paye: { select: { title: true } },
+            reshtehTahsili: { select: { title: true } },
+            klass: { select: { title: true } },
+            darsPayeReshteh: {
+              include: { reshtehTadris: { select: { title: true } } },
+            },
+            _count: { select: { questions: true, attempts: true } },
+          },
+        },
+      },
+    });
+
+    const exams = periods
+      .flatMap((period) =>
+        period.onlineExams.map((exam) => ({
+          id: exam.id,
+          title:
+            exam.mode === "COLLECTIVE"
+              ? `${exam.paye?.title ?? ""}${
+                  exam.reshtehTahsili?.title
+                    ? ` - ${exam.reshtehTahsili.title}`
+                    : ""
+                }`
+              : `${exam.klass?.title ?? ""}${
+                  exam.darsPayeReshteh?.reshtehTadris.title
+                    ? ` - ${exam.darsPayeReshteh.reshtehTadris.title}`
+                    : ""
+                }`,
+          mode: exam.mode,
+          schoolTitle: period.school.title,
+          periodTitle: period.title,
+          startAt: exam.startAt.toISOString(),
+          endAt: exam.endAt.toISOString(),
+          durationMinutes: exam.durationMinutes,
+          isActive: exam.isActive,
+          questionsCount: exam._count.questions,
+          attemptsCount: exam._count.attempts,
+        })),
+      )
+      .sort((a, b) => (a.startAt < b.startAt ? 1 : -1));
+
+    return success({ exams });
+  } catch (err) {
+    console.error("getManagerExamPrintList error:", err);
+    return error("خطا در دریافت لیست آزمون‌ها");
+  }
+}
+
+export async function getExamPaperData(examId: string) {
+  try {
+    const access = await loadExamForStaff(examId);
+    if (access.status === "error") return error(access.error);
+
+    const { exam, period, students } = access;
+
+    const mapQuestion = (
+      q: (typeof exam.questions)[number],
+    ) => ({
+      id: q.id,
+      darsPayeReshtehId: q.darsPayeReshtehId,
+      lessonTitle: q.darsPayeReshteh.reshtehTadris.title,
+      type: q.type,
+      text: q.text,
+      textHtml: q.textHtml,
+      options: Array.isArray(q.options) ? (q.options as string[]) : [],
+      optionsHtml: Array.isArray(q.optionsHtml)
+        ? (q.optionsHtml as string[])
+        : [],
+      correctOption: q.correctOption,
+      imageData: q.imageData,
+      answerText: q.answerText,
+      answerHtml: q.answerHtml,
+      score: q.score,
+      order: q.order,
+    });
+
+    const lessonMap = new Map<
+      string,
+      {
+        id: string;
+        title: string;
+        questions: ReturnType<typeof mapQuestion>[];
+      }
+    >();
+    for (const q of exam.questions) {
+      let entry = lessonMap.get(q.darsPayeReshtehId);
+      if (!entry) {
+        entry = {
+          id: q.darsPayeReshtehId,
+          title: q.darsPayeReshteh.reshtehTadris.title,
+          questions: [],
+        };
+        lessonMap.set(q.darsPayeReshtehId, entry);
+      }
+      entry.questions.push(mapQuestion(q));
+    }
+
+    return success({
+      exam: {
+        id: exam.id,
+        mode: exam.mode,
+        startAt: exam.startAt.toISOString(),
+        endAt: exam.endAt.toISOString(),
+        durationMinutes: exam.durationMinutes,
+        isActive: exam.isActive,
+        periodId: period.id,
+        periodTitle: period.title,
+        schoolId: period.school.id,
+        schoolTitle: period.school.title,
+        payeId: exam.payeId,
+        payeTitle: exam.paye?.title ?? "",
+        reshtehTahsiliId: exam.reshtehTahsiliId,
+        reshtehTitle: exam.reshtehTahsili?.title ?? "",
+        klassId: exam.klassId,
+        klassTitle: exam.klass?.title ?? "",
+        lessonId: exam.darsPayeReshtehId,
+        lessonTitle: exam.darsPayeReshteh?.reshtehTadris.title ?? "",
+        createdByTeacherId: exam.createdByTeacherId,
+        designerTeacherId: exam.designerTeacherId,
+      },
+      lessons: Array.from(lessonMap.values()),
+      questions: exam.questions.map(mapQuestion),
+      students: students.map((s) => ({
+        enrollmentId: s.id,
+        studentName: `${s.student.firstName} ${s.student.lastName}`.trim(),
+        nationalCode: s.student.nationalCode,
+        klassId: s.klassId,
+        klassTitle: s.klass.title,
+      })),
+    });
+  } catch (err) {
+    console.error("getExamPaperData error:", err);
+    return error("خطا در دریافت اطلاعات چاپ آزمون");
+  }
+}
+
+export async function submitScannedAnswerSheets(input: {
+  examId: string;
+  results: {
+    enrollmentId: string;
+    answers: { questionId: string; selectedOption: number | null }[];
+  }[];
+}) {
+  try {
+    if (!input || typeof input.examId !== "string" || !Array.isArray(input.results)) {
+      return error("داده نامعتبر است");
+    }
+
+    const access = await loadExamForStaff(input.examId);
+    if (access.status === "error") return error(access.error);
+
+    const { exam, students } = access;
+    const allowedStudents = new Map(students.map((s) => [s.id, s]));
+    const mcqQuestions = exam.questions.filter(
+      (q) => q.type === "MULTIPLE_CHOICE",
+    );
+    const questionIds = mcqQuestions.map((q) => q.id);
+    const now = new Date();
+    const submitted: {
+      enrollmentId: string;
+      studentName: string;
+      totalScore: number;
+      correctCount: number;
+      wrongCount: number;
+      blankCount: number;
+      totalQuestions: number;
+    }[] = [];
+
+    for (const result of input.results) {
+      if (!result || typeof result.enrollmentId !== "string") continue;
+      const enrollment = allowedStudents.get(result.enrollmentId);
+      if (!enrollment) continue;
+
+      const answerMap = new Map<string, number | null>();
+      for (const a of result.answers ?? []) {
+        if (!a || typeof a.questionId !== "string") continue;
+        const val =
+          a.selectedOption === null || a.selectedOption === undefined
+            ? null
+            : Number(a.selectedOption);
+        answerMap.set(
+          a.questionId,
+          val !== null && Number.isInteger(val) ? val : null,
+        );
+      }
+
+      const attempt = await prisma.onlineExamAttempt.upsert({
+        where: {
+          onlineExamId_studentEnrollmentId: {
+            onlineExamId: exam.id,
+            studentEnrollmentId: enrollment.id,
+          },
+        },
+        update: {
+          startedAt: exam.startAt,
+          deadline: exam.endAt,
+          submittedAt: now,
+          currentQuestionIndex: 0,
+        },
+        create: {
+          onlineExamId: exam.id,
+          studentEnrollmentId: enrollment.id,
+          startedAt: exam.startAt,
+          deadline: exam.endAt,
+          submittedAt: now,
+          currentQuestionIndex: 0,
+        },
+      });
+
+      await prisma.onlineExamAnswer.deleteMany({
+        where: {
+          attemptId: attempt.id,
+          questionId: { in: questionIds },
+        },
+      });
+
+      let totalScore = 0;
+      let correctCount = 0;
+      let wrongCount = 0;
+      let blankCount = 0;
+      const rows: {
+        attemptId: string;
+        questionId: string;
+        selectedOption: number;
+        isCorrect: boolean;
+        score: number;
+        isGraded: boolean;
+      }[] = [];
+
+      for (const q of mcqQuestions) {
+        const selected = answerMap.get(q.id) ?? null;
+        const optionCount = Array.isArray(q.options)
+          ? (q.options as string[]).length
+          : 0;
+        if (
+          selected === null ||
+          !Number.isInteger(selected) ||
+          selected < 0 ||
+          selected >= optionCount
+        ) {
+          blankCount += 1;
+          continue;
+        }
+        const isCorrect = selected === q.correctOption;
+        const score = isCorrect ? q.score : 0;
+        totalScore += score;
+        if (isCorrect) correctCount += 1;
+        else wrongCount += 1;
+        rows.push({
+          attemptId: attempt.id,
+          questionId: q.id,
+          selectedOption: selected,
+          isCorrect,
+          score,
+          isGraded: true,
+        });
+      }
+
+      if (rows.length > 0) {
+        await prisma.onlineExamAnswer.createMany({ data: rows });
+      }
+
+      await prisma.onlineExamAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          totalScore: Math.round(totalScore * 100) / 100,
+          submittedAt: now,
+        },
+      });
+
+      await syncAttemptGradesToGradeTable(attempt.id);
+
+      submitted.push({
+        enrollmentId: enrollment.id,
+        studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`.trim(),
+        totalScore: Math.round(totalScore * 100) / 100,
+        correctCount,
+        wrongCount,
+        blankCount,
+        totalQuestions: mcqQuestions.length,
+      });
+    }
+
+    revalidatePath("/teacher", "layout");
+    revalidatePath("/student", "layout");
+    return success({ results: submitted });
+  } catch (err) {
+    console.error("submitScannedAnswerSheets error:", err);
+    if (err instanceof Error) return error(err.message || "خطا در ثبت نتایج پاسخ‌برگ");
+    return error("خطا در ثبت نتایج پاسخ‌برگ");
   }
 }

@@ -15,6 +15,8 @@ import {
   Save,
   ClipboardCheck,
   Clock,
+  Printer,
+  ScanLine,
 } from "lucide-react";
 import {
   getOnlineExamGradingData,
@@ -308,12 +310,28 @@ export default function TeacherExamGrader({
               <h1 className="text-lg font-bold">{overview.exam.title}</h1>
             </div>
           </div>
-          <div className="flex items-center gap-2 rounded-lg bg-white/15 px-3 py-2 text-xs">
-            <Clock size={14} />
-            {overview.exam.durationMinutes} دقیقه
-            <span className="mx-1 opacity-50">|</span>
-            <Users size={14} />
-            {visibleAttempts.length} شرکت‌کننده
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 rounded-lg bg-white/15 px-3 py-2 text-xs">
+              <Clock size={14} />
+              {overview.exam.durationMinutes} دقیقه
+              <span className="mx-1 opacity-50">|</span>
+              <Users size={14} />
+              {visibleAttempts.length} شرکت‌کننده
+            </div>
+            <Link
+              href={`/teacher/${schoolId}/exams/${examId}/print`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-2 text-xs font-medium text-white hover:bg-white/30"
+            >
+              <Printer size={14} />
+              چاپ برگه / پاسخ‌برگ
+            </Link>
+            <Link
+              href={`/teacher/${schoolId}/exams/${examId}/scan`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-2 text-xs font-medium text-white hover:bg-white/30"
+            >
+              <ScanLine size={14} />
+              اسکن پاسخ‌برگ
+            </Link>
           </div>
         </div>
       </div>

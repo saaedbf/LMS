@@ -40,6 +40,8 @@ type PayeWithData = {
     title: string;
     reshtehTahsiliId: number;
     reshtehTahsiliTitle: string;
+    schoolId?: number;
+    schoolTitle?: string;
   }[];
   lessons: {
     id: string;
@@ -698,6 +700,7 @@ export default function GradePeriodForm({
                               </span>
                               <span className="text-[10px] text-zinc-500">
                                 {klass.reshtehTahsiliTitle}
+                                {klass.schoolTitle ? ` • ${klass.schoolTitle}` : ""}
                               </span>
                             </div>
                           </label>

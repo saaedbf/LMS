@@ -19,7 +19,10 @@ import StudentExamsList, {
 export default async function StudentHomePage() {
   const { user } = await getCurrentContext();
   const res = await getStudentPanelData();
-  const examsRes = await getStudentOnlineExams();
+  const [examsRes, teacherExamsRes] = await Promise.all([
+    getStudentOnlineExams(),
+    getStudentOnlineExams({ teacherOnly: true }),
+  ]);
 
   if (res.status === "error") {
     return (
@@ -179,6 +182,32 @@ export default async function StudentHomePage() {
           />
         </div>
       )}
+
+      {/* ⬅️ باکس آزمون‌های برگزار شده توسط معلمان */}
+      {teacherExamsRes.status === "success" &&
+        teacherExamsRes.data.items.length > 0 && (
+          <div className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
+            <div className="mb-3 flex items-center justify-between border-b border-indigo-100 pb-3">
+              <div className="flex items-center gap-2">
+                <ClipboardList size={20} className="text-indigo-600" />
+                <h2 className="text-sm font-bold text-zinc-800">
+                  آزمون‌های برگزار شده توسط معلمان
+                </h2>
+              </div>
+              <Link
+                href="/student/exams"
+                className="text-xs font-medium text-indigo-700 hover:underline"
+              >
+                مشاهده همه
+              </Link>
+            </div>
+            <StudentExamsList
+              items={teacherExamsRes.data.items as StudentExamItem[]}
+              initialNow={teacherExamsRes.data.now}
+              compact
+            />
+          </div>
+        )}
 
       {/* اگر همه تنظیمات غیرفعال باشند */}
       {visibleStats.length === 0 && (

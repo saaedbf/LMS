@@ -25,6 +25,20 @@ function error(message: string): ActionError {
   return { status: "error", error: message };
 }
 
+/**
+ * شناسه‌های مدارس یک نوبت؛ اگر مدرسه نوبت مخالف (دو نوبته) داشته باشد
+ * کلاس‌ها و پایه‌های هر دو نوبت با هم در دسترس هستند.
+ */
+async function getShiftSchoolIds(schoolId: number) {
+  const school = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: { id: true, oppositeSchoolId: true },
+  });
+  const ids = [schoolId];
+  if (school?.oppositeSchoolId) ids.push(school.oppositeSchoolId);
+  return Array.from(new Set(ids));
+}
+
 export async function getGradePeriods(options?: {
   sortField?: string;
   sortOrder?: "asc" | "desc";
@@ -49,7 +63,11 @@ export async function getGradePeriods(options?: {
 
   const skip = (page - 1) * pageSize;
 
-  const where: any = { schoolId, academicYearId };
+  const where: any = {
+    schoolId,
+    academicYearId,
+    isTeacherExamPeriod: false,
+  };
 
   if (searchField && searchValue?.trim()) {
     const val = searchValue.trim();
@@ -115,9 +133,11 @@ export async function getClassesAndLessonsForPeriod() {
   const { schoolId, academicYearId } = scope;
 
   try {
+    const schoolIds = await getShiftSchoolIds(schoolId);
     const klasses = await prisma.klass.findMany({
-      where: { schoolId, academicYearId },
+      where: { schoolId: { in: schoolIds }, academicYearId },
       include: {
+        school: { select: { id: true, title: true } },
         paye: { select: { id: true, title: true } },
         reshtehTahsili: { select: { id: true, title: true } },
       },
@@ -174,6 +194,8 @@ export async function getClassesAndLessonsForPeriod() {
         title: k.title,
         reshtehTahsiliId: k.reshtehTahsiliId,
         reshtehTahsiliTitle: k.reshtehTahsili.title,
+        schoolId: k.schoolId,
+        schoolTitle: k.school.title,
       });
     }
 
@@ -215,10 +237,11 @@ export async function createGradePeriod(input: unknown) {
   const { schoolId, academicYearId, username } = scope;
 
   try {
+    const schoolIds = await getShiftSchoolIds(schoolId);
     const validKlasses = await prisma.klass.findMany({
       where: {
         id: { in: parsed.data.klassIds },
-        schoolId,
+        schoolId: { in: schoolIds },
         academicYearId,
       },
       select: { id: true, payeId: true },
@@ -275,10 +298,10 @@ export async function createGradePeriod(input: unknown) {
         klassId: string;
       }[] = [];
 
-      // ⬅️ اصلاح اصلی: گرفتن تمام کلاس‌های فعلی آن پایه
+      // ⬅️ اصلاح اصلی: گرفتن تمام کلاس‌های فعلی آن پایه در هر دو نوبت مدرسه
       for (const { payeId, lessonIds } of parsed.data.lessonsByPaye) {
         const payeKlasses = await tx.klass.findMany({
-          where: { schoolId, academicYearId, payeId },
+          where: { schoolId: { in: schoolIds }, academicYearId, payeId },
           select: { id: true },
         });
 
@@ -351,10 +374,11 @@ export async function updateGradePeriod(input: unknown) {
       existing.onlineExamMode !== parsed.data.onlineExamMode ||
       (existing.hasOnlineExam && !parsed.data.hasOnlineExam);
 
+    const schoolIds = await getShiftSchoolIds(schoolId);
     const validKlasses = await prisma.klass.findMany({
       where: {
         id: { in: parsed.data.klassIds },
-        schoolId,
+        schoolId: { in: schoolIds },
         academicYearId,
       },
       select: { id: true, payeId: true, title: true },
@@ -380,10 +404,10 @@ export async function updateGradePeriod(input: unknown) {
       klassId: string;
     }[] = [];
 
-    // ⬅️ اصلاح اصلی: گرفتن تمام کلاس‌های فعلی آن پایه
+    // ⬅️ اصلاح اصلی: گرفتن تمام کلاس‌های فعلی آن پایه در هر دو نوبت مدرسه
     for (const { payeId, lessonIds } of parsed.data.lessonsByPaye) {
       const payeKlasses = await prisma.klass.findMany({
-        where: { schoolId, academicYearId, payeId },
+        where: { schoolId: { in: schoolIds }, academicYearId, payeId },
         select: { id: true },
       });
 

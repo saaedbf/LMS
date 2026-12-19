@@ -1454,20 +1454,32 @@ function extractChoices(block: string) {
   return { texts, htmls };
 }
 
+const QUESTION_NUMBER_DIGITS = "[0-9۰-۹٠-٩]+";
+
+/**
+ * حذف شماره سوال مونتا (شماره‌ای که کنار صورت سوال چاپ می‌شود).
+ * کلاس‌های CSS مونتا با هر بار build تغییر می‌کنند؛ پس الگو را بر اساس
+ * ساختار ثابت «div کلاس -xb که یک span کلاس -Kb با عدد دارد» می‌شناسیم.
+ */
+function stripQuestionNumber(html: string) {
+  const numberSpan = String.raw`<span\b[^>]*\bclass=(?:"[^"]*-Kb[^"]*"|'[^']*-Kb[^']*'|[^\s>]*-Kb[^\s>]*)[^>]*>\s*${QUESTION_NUMBER_DIGITS}\s*<\/span>`;
+  const wrapper = new RegExp(
+    String.raw`<div\b[^>]*\bclass=(?:"[^"]*-xb[^"]*"|'[^']*-xb[^']*'|[^\s>]*-xb[^\s>]*)[^>]*>\s*${numberSpan}[\s\S]*?<\/div>`,
+    "gi",
+  );
+  const spanOnly = new RegExp(numberSpan, "gi");
+  return html.replace(wrapper, " ").replace(spanOnly, " ");
+}
+
 /**
  * استخراج HTML اصلی صورت سوال (بدون شماره سوال و دکمه‌های رسانه مونتا).
  */
 function extractQuestionHtml(questionRegion: string) {
   if (!questionRegion.trim()) return null;
-  const cleaned = questionRegion
-    .replace(
-      /<div[^>]*class=["']?[^"'>]*BVOKUUD-J-xb[^>]*>[\s\S]*?<\/div>/i,
-      " ",
-    )
-    .replace(
-      /<a\b[^>]*id=["']?btnquestionmedia[^>]*>[\s\S]*?<\/a>/gi,
-      " ",
-    );
+  const cleaned = stripQuestionNumber(questionRegion).replace(
+    /<a\b[^>]*id=["']?btnquestionmedia[^>]*>[\s\S]*?<\/a>/gi,
+    " ",
+  );
   const html = montaAnswerToHtml(cleaned).trim();
   return html.length > 0 ? html : null;
 }
@@ -1576,12 +1588,10 @@ export function parseMontaHtml(html: string): MontaParseResult {
     const questionRegion = extractQuestionRegion(block);
     let text = "";
     if (questionRegion) {
-      const withoutNumber = questionRegion
-        .replace(
-          /<div[^>]*class=["']?[^"'>]*BVOKUUD-J-xb[^>]*>[\s\S]*?<\/div>/i,
-          " ",
-        )
-        .replace(/<a[^>]*id=["']?btnquestionmedia[^>]*>[\s\S]*?<\/a>/gi, " ");
+      const withoutNumber = stripQuestionNumber(questionRegion).replace(
+        /<a[^>]*id=["']?btnquestionmedia[^>]*>[\s\S]*?<\/a>/gi,
+        " ",
+      );
       text = cleanupText(
         stripTags(replaceFormulaSpans(withoutNumber)),
       );

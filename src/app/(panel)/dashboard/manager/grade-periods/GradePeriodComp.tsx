@@ -15,6 +15,7 @@ import {
   Eye,
   EyeOff,
   ClipboardList,
+  UserCheck,
 } from "lucide-react";
 
 import CreateBtn from "@/components/widgets/Elements/CreateBtn";
@@ -443,14 +444,24 @@ export default function GradePeriodComp({
                           </Link>
                           {/* ⬅️ دکمه طراحی آزمون آنلاین */}
                           {item.hasOnlineExam && (
-                            <Link
-                              href={`/dashboard/manager/grade-periods/${item.id}/online-exam`}
-                              title="طراحی آزمون آنلاین"
-                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-fuchsia-300 px-2.5 text-xs font-medium text-fuchsia-700 transition-colors hover:bg-fuchsia-50"
-                            >
-                              <ClipboardList size={15} />
-                              طراحی آزمون
-                            </Link>
+                            <>
+                              <Link
+                                href={`/dashboard/manager/grade-periods/${item.id}/online-exam`}
+                                title="طراحی آزمون آنلاین"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-fuchsia-300 px-2.5 text-xs font-medium text-fuchsia-700 transition-colors hover:bg-fuchsia-50"
+                              >
+                                <ClipboardList size={15} />
+                                طراحی آزمون
+                              </Link>
+                              <Link
+                                href={`/dashboard/manager/grade-periods/${item.id}/delegation`}
+                                title="تفویض طراحی سوالات به معلمان"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-indigo-300 px-2.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-50"
+                              >
+                                <UserCheck size={15} />
+                                تفویض طراحی
+                              </Link>
+                            </>
                           )}
                           {item.examType === "TEST" && (
                             <>
