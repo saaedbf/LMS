@@ -3,6 +3,8 @@ import React, { ReactNode } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentContext } from "@/actions/authActions";
+import { getTeacherDesignAssignments } from "@/actions/examDesignActions";
+import { getTeacherOnlineExams } from "@/actions/onlineExamActions";
 import TeacherHeader from "./TeacherHeader";
 
 // صفحات پنل معلم خصوصی هستند و نباید در نتایج جست‌وجو ایندکس شوند
@@ -35,6 +37,19 @@ export default async function TeacherLayout({
   // ⬅️ نکته مهم: اگر context وجود نداشت (معلم هنوز مدرسه انتخاب نکرده)،
   // به select-context ریدایرکت نمی‌کنیم تا خودش از لیست انتخاب کند.
 
+  let hasDelegatedDesign = false;
+  let hasGradingExams = false;
+  if (context) {
+    const [designRes, examsRes] = await Promise.all([
+      getTeacherDesignAssignments(context.schoolId),
+      getTeacherOnlineExams(context.schoolId),
+    ]);
+    hasDelegatedDesign =
+      designRes.status === "success" && designRes.data.items.length > 0;
+    hasGradingExams =
+      examsRes.status === "success" && examsRes.data.items.length > 0;
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       {/* هدر فقط اگر مدرسه انتخاب شده باشد نمایش داده می‌شود */}
@@ -46,6 +61,8 @@ export default async function TeacherLayout({
           userName={
             user.name || `${user.firstName || ""} ${user.lastName || ""}`.trim()
           }
+          hasDelegatedDesign={hasDelegatedDesign}
+          hasGradingExams={hasGradingExams}
         />
       )}
       <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">

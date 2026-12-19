@@ -2,10 +2,7 @@
 
 import type { CSSProperties } from "react";
 import ExamPrintOverlay from "./ExamPrintOverlay";
-import {
-  ExamPrintHeader,
-  PrintQuestionItem,
-} from "./ExamSheetPrint";
+import { PrintQuestionItem } from "./ExamSheetPrint";
 import type { PrintQuestion } from "./types";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 
@@ -486,16 +483,38 @@ export default function ExamBookletPrint({
                   pageBreakInside: "avoid",
                 }}
               >
-                <ExamPrintHeader
-                  schoolTitle={schoolTitle}
-                  lessonTitle={lesson.title}
-                  gradeTitle={`${payeTitle}${reshtehTitle ? ` - ${reshtehTitle}` : ""}`}
-                  startAt={startAt}
-                  endAt={endAt}
-                  durationMinutes={durationMinutes}
-                  periodTitle={periodTitle}
-                  accent={accent}
-                />
+                <div
+                  className="exam-lesson-heading"
+                  style={{
+                    marginBottom: "4mm",
+                    padding: "2.5mm 4mm",
+                    borderRadius: "2.5mm",
+                    borderRight: `4px solid ${accent}`,
+                    background: `${accent}12`,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "2mm",
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "inline-block",
+                      width: "2.6mm",
+                      height: "2.6mm",
+                      borderRadius: "999px",
+                      background: accent,
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontSize: "12.5pt",
+                      fontWeight: 800,
+                      color: accent,
+                    }}
+                  >
+                    سوالات درس {lesson.title}
+                  </span>
+                </div>
                 {firstQuestion ? (
                   <PrintQuestionItem
                     key={firstQuestion.id ?? `${lesson.id}-0`}

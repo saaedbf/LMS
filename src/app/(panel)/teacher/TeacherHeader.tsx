@@ -14,6 +14,8 @@ import {
   KeyRound,
   ClipboardCheck,
   ClipboardList,
+  FilePlus2,
+  PenLine,
   School,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -25,6 +27,8 @@ type Props = {
   schoolName: string;
   year: string;
   userName: string;
+  hasDelegatedDesign?: boolean;
+  hasGradingExams?: boolean;
 };
 
 export default function TeacherHeader({
@@ -32,6 +36,8 @@ export default function TeacherHeader({
   schoolName,
   year,
   userName,
+  hasDelegatedDesign = false,
+  hasGradingExams = false,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -57,11 +63,29 @@ export default function TeacherHeader({
       label: "ثبت نمره",
       icon: ClipboardList,
     },
+    ...(hasGradingExams
+      ? [
+          {
+            href: `/teacher/${schoolId}/exams`,
+            label: "تصحیح اوراق",
+            icon: ClipboardCheck,
+          },
+        ]
+      : []),
     {
-      href: `/teacher/${schoolId}/exams`,
-      label: "تصحیح اوراق",
-      icon: ClipboardCheck,
+      href: `/teacher/${schoolId}/builder`,
+      label: "آزمون‌ساز",
+      icon: FilePlus2,
     },
+    ...(hasDelegatedDesign
+      ? [
+          {
+            href: `/teacher/${schoolId}/designer`,
+            label: "طراحی سوالات تفویض شده",
+            icon: PenLine,
+          },
+        ]
+      : []),
     { href: "/teacher", label: "مدارس من", icon: School },
   ];
 
