@@ -24,6 +24,7 @@ import {
   QUESTION_TYPE_LABELS,
 } from "@/lib/questionBank/constants";
 import type { QuestionBankMeta } from "./types";
+import { compressMontaHtmlImages } from "@/lib/questionBank/compressMontaImages";
 
 type HtmlImportResult = {
   created: number;
@@ -40,9 +41,14 @@ type HtmlImportResult = {
 type HtmlImportFileResult = HtmlImportResult & {
   fileName: string;
   error?: string;
+  compression?: {
+    images: number;
+    originalBytes: number;
+    compressedBytes: number;
+  };
 };
 
-const MAX_HTML_FILE_SIZE = 12 * 1024 * 1024;
+const MAX_HTML_FILE_SIZE = 40 * 1024 * 1024;
 
 function formatFileSize(bytes: number) {
   if (bytes >= 1024 * 1024) {
@@ -94,6 +100,7 @@ export default function QuestionBankImport({
     current: number;
     total: number;
     fileName: string;
+    stage: string;
   } | null>(null);
   const [htmlResults, setHtmlResults] = useState<HtmlImportFileResult[]>([]);
 
@@ -125,7 +132,7 @@ export default function QuestionBankImport({
     const oversized = selected.length - valid.length;
     if (oversized > 0) {
       toast.error(
-        `${oversized.toLocaleString("fa-IR")} فایل بزرگ‌تر از ۱۲ مگابایت است و اضافه نشد.`,
+        `${oversized.toLocaleString("fa-IR")} فایل بزرگ‌تر از ۴۰ مگابایت است و اضافه نشد.`,
       );
     }
     if (valid.length === 0) return;
@@ -167,22 +174,49 @@ export default function QuestionBankImport({
       current: 1,
       total: files.length,
       fileName: files[0].name,
+      stage: "آماده‌سازی فایل",
     });
 
     const outcomes: HtmlImportFileResult[] = [];
     try {
       for (let i = 0; i < files.length; i += 1) {
         const file = files[i];
+        let compression: HtmlImportFileResult["compression"] | undefined;
         setHtmlProgress({
           current: i + 1,
           total: files.length,
           fileName: file.name,
+          stage: "خواندن و فشرده‌سازی تصاویر",
         });
 
         try {
-          const html = await file.text();
+          const rawHtml = await file.text();
+          const compressed = await compressMontaHtmlImages(rawHtml, {
+            onProgress: (done, totalImages) => {
+              setHtmlProgress({
+                current: i + 1,
+                total: files.length,
+                fileName: file.name,
+                stage: `فشرده‌سازی تصاویر ${done.toLocaleString("fa-IR")} از ${totalImages.toLocaleString("fa-IR")}`,
+              });
+            },
+          });
+          if (compressed.compressedImages > 0) {
+            compression = {
+              images: compressed.compressedImages,
+              originalBytes: compressed.originalBytes,
+              compressedBytes: compressed.compressedBytes,
+            };
+          }
+
+          setHtmlProgress({
+            current: i + 1,
+            total: files.length,
+            fileName: file.name,
+            stage: "استخراج و ثبت سوالات",
+          });
           const res = await importQuestionBankFromHtml({
-            html,
+            html: compressed.html,
             darsPayeReshtehId: lessonId,
             chapter: chapter.trim() || null,
             subtitle: subtitle.trim() || null,
@@ -197,11 +231,13 @@ export default function QuestionBankImport({
               warnings: [],
               detected: { lessonTitle: null, chapter: null, subtitle: null },
               error: res.error,
+              compression,
             });
           } else {
             outcomes.push({
               fileName: file.name,
               ...(res.data as HtmlImportResult),
+              compression,
             });
           }
         } catch (err: any) {
@@ -213,6 +249,7 @@ export default function QuestionBankImport({
             warnings: [],
             detected: { lessonTitle: null, chapter: null, subtitle: null },
             error: err?.message || "خطا در خواندن یا ثبت فایل HTML",
+            compression,
           });
         }
 
@@ -551,7 +588,8 @@ export default function QuestionBankImport({
                 : "انتخاب فایل‌های HTML (یک یا چند فایل)"}
             </span>
             <span className="text-[11px] text-zinc-500">
-              فرمت‌های .htm و .html — حداکثر ۱۲ مگابایت برای هر فایل
+              فرمت‌های .htm و .html — حداکثر ۴۰ مگابایت برای هر فایل؛ تصاویر
+              قبل از آپلود در مرورگر فشرده می‌شوند
             </span>
             <input
               type="file"
@@ -614,7 +652,7 @@ export default function QuestionBankImport({
                     "fa-IR",
                   )} از ${htmlProgress.total.toLocaleString("fa-IR")}: ${
                     htmlProgress.fileName
-                  }`
+                  } • ${htmlProgress.stage}`
                 : "در حال استخراج و ثبت..."
               : htmlFiles.length > 1
                 ? `استخراج و ثبت ${htmlFiles.length.toLocaleString("fa-IR")} فایل`
@@ -686,6 +724,15 @@ export default function QuestionBankImport({
                     {!result.error && result.detected.subtitle && (
                       <div className="mt-0.5 text-[11px] text-zinc-500">
                         بخش/زیرعنوان تشخیص‌داده‌شده: {result.detected.subtitle}
+                      </div>
+                    )}
+                    {result.compression && (
+                      <div className="mt-1 text-[11px] text-fuchsia-700">
+                        {result.compression.images.toLocaleString("fa-IR")}{" "}
+                        تصویر در مرورگر فشرده شد؛ حجم فایل از{" "}
+                        {formatFileSize(result.compression.originalBytes)} به{" "}
+                        {formatFileSize(result.compression.compressedBytes)}{" "}
+                        کاهش یافت.
                       </div>
                     )}
                     {!result.error && result.warnings.length > 0 && (

@@ -18,6 +18,7 @@ import {
   UserCheck,
   ScanLine,
   Loader2,
+  ChevronDown,
 } from "lucide-react";
 
 import BackButton from "@/components/widgets/Elements/BackButton";
@@ -186,6 +187,17 @@ export default function OnlineExamDesigner({
     groupKey: string;
     lessonId: string;
   } | null>(null);
+  const [collapsedLessons, setCollapsedLessons] = useState<
+    Record<string, boolean>
+  >({});
+  const [dragQuestion, setDragQuestion] = useState<{
+    groupKey: string;
+    lessonId: string;
+    tempId: string;
+  } | null>(null);
+  const [dragOverQuestion, setDragOverQuestion] = useState<string | null>(
+    null,
+  );
 
   async function load() {
     setLoading(true);
@@ -260,6 +272,54 @@ export default function OnlineExamDesigner({
 
   const updateGroup = (key: string, updater: (g: LocalGroup) => LocalGroup) => {
     setGroups((prev) => prev.map((g) => (g.key === key ? updater(g) : g)));
+  };
+
+  const lessonKey = (groupKey: string, lessonId: string) =>
+    `${groupKey}::${lessonId}`;
+
+  const toggleLesson = (groupKey: string, lessonId: string) => {
+    const key = lessonKey(groupKey, lessonId);
+    setCollapsedLessons((prev) => ({
+      ...prev,
+      [key]: prev[key] === false,
+    }));
+  };
+
+  const openLesson = (groupKey: string, lessonId: string) => {
+    const key = lessonKey(groupKey, lessonId);
+    setCollapsedLessons((prev) =>
+      prev[key] === false ? prev : { ...prev, [key]: false },
+    );
+  };
+
+  const reorderQuestions = (
+    groupKey: string,
+    lessonId: string,
+    sourceId: string,
+    targetId: string,
+  ) => {
+    if (sourceId === targetId) return;
+    updateGroup(groupKey, (g) => {
+      const from = g.questions.findIndex((q) => q.tempId === sourceId);
+      const to = g.questions.findIndex((q) => q.tempId === targetId);
+      if (from < 0 || to < 0) return g;
+      const source = g.questions[from];
+      const target = g.questions[to];
+      if (
+        source.darsPayeReshtehId !== lessonId ||
+        target.darsPayeReshtehId !== lessonId
+      ) {
+        return g;
+      }
+      const nextQuestions = [...g.questions];
+      nextQuestions.splice(from, 1);
+      const targetIndex = nextQuestions.findIndex(
+        (q) => q.tempId === targetId,
+      );
+      if (targetIndex < 0) return g;
+      nextQuestions.splice(targetIndex + (from < to ? 1 : 0), 0, source);
+      return { ...g, questions: nextQuestions };
+    });
   };
 
   const reorderLessons = (
@@ -339,6 +399,7 @@ export default function OnlineExamDesigner({
   };
 
   const addQuestion = (key: string, lessonId: string) => {
+    openLesson(key, lessonId);
     updateGroup(key, (g) => ({
       ...g,
       questions: [...g.questions, newQuestion(lessonId)],
@@ -378,6 +439,7 @@ export default function OnlineExamDesigner({
       ],
     }));
     toast.success(`${picked.length} سوال از بانک اضافه شد.`);
+    openLesson(groupKey, lessonId);
   };
 
   const updateQuestion = (
@@ -814,6 +876,9 @@ export default function OnlineExamDesigner({
                   const isDragging =
                     dragLesson?.groupKey === group.key &&
                     dragLesson?.lessonId === lesson.id;
+                  const lessonCollapseKey = lessonKey(group.key, lesson.id);
+                  const isCollapsed =
+                    collapsedLessons[lessonCollapseKey] !== false;
                   return (
                     <div
                       key={lesson.id}
@@ -885,6 +950,25 @@ export default function OnlineExamDesigner({
                               <GripVertical size={16} />
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => toggleLesson(group.key, lesson.id)}
+                            aria-expanded={!isCollapsed}
+                            title={
+                              isCollapsed
+                                ? "نمایش سوالات این درس"
+                                : "بستن سوالات این درس"
+                            }
+                            className="mt-0.5 inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100"
+                          >
+                            <ChevronDown
+                              size={14}
+                              className={`transition-transform ${
+                                isCollapsed ? "" : "rotate-180"
+                              }`}
+                            />
+                            {lessonQuestions.length.toLocaleString("fa-IR")} سوال
+                          </button>
                           <div className="flex flex-col">
                             <span className="text-sm font-semibold text-zinc-800">
                               {lesson.title}
@@ -941,22 +1025,106 @@ export default function OnlineExamDesigner({
                         </div>
                       </div>
 
+                      {!isCollapsed && (
                       <div className="space-y-3 p-3">
+                        {lessonQuestions.length > 1 && (
+                          <p className="rounded-lg bg-zinc-50 px-3 py-2 text-[11px] text-zinc-500">
+                            برای تغییر ترتیب سوالات این درس، دستگیره کنار شماره
+                            سوال را بکشید و در جای دلخواه رها کنید.
+                          </p>
+                        )}
                         {lessonQuestions.length === 0 && (
                           <p className="py-3 text-center text-xs text-zinc-400">
                             هنوز سوالی برای این درس ثبت نشده است.
                           </p>
                         )}
 
-                        {lessonQuestions.map((q, index) => (
+                        {lessonQuestions.map((q, index) => {
+                          const isQuestionDragging =
+                            dragQuestion?.groupKey === group.key &&
+                            dragQuestion?.lessonId === lesson.id &&
+                            dragQuestion?.tempId === q.tempId;
+                          const isQuestionDropTarget =
+                            dragOverQuestion !== null &&
+                            dragOverQuestion ===
+                              `${group.key}::${lesson.id}::${q.tempId}` &&
+                            !isQuestionDragging;
+                          return (
                           <div
                             key={q.tempId}
-                            className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-3"
+                            onDragOver={(e) => {
+                              if (
+                                !dragQuestion ||
+                                dragQuestion.groupKey !== group.key ||
+                                dragQuestion.lessonId !== lesson.id
+                              ) {
+                                return;
+                              }
+                              if (dragQuestion.tempId === q.tempId) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              e.dataTransfer.dropEffect = "move";
+                              const targetKey = `${group.key}::${lesson.id}::${q.tempId}`;
+                              if (dragOverQuestion !== targetKey) {
+                                setDragOverQuestion(targetKey);
+                              }
+                            }}
+                            onDrop={(e) => {
+                              if (
+                                dragQuestion &&
+                                dragQuestion.groupKey === group.key &&
+                                dragQuestion.lessonId === lesson.id &&
+                                dragQuestion.tempId !== q.tempId
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                reorderQuestions(
+                                  group.key,
+                                  lesson.id,
+                                  dragQuestion.tempId,
+                                  q.tempId,
+                                );
+                              }
+                              setDragQuestion(null);
+                              setDragOverQuestion(null);
+                            }}
+                            className={`rounded-lg border bg-zinc-50/50 p-3 transition-colors ${
+                              isQuestionDropTarget
+                                ? "border-fuchsia-400 ring-2 ring-fuchsia-200"
+                                : "border-zinc-200"
+                            } ${isQuestionDragging ? "opacity-60" : ""}`}
                           >
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-zinc-700">
-                                سوال {index + 1}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  draggable
+                                  onDragStart={(e) => {
+                                    e.stopPropagation();
+                                    e.dataTransfer.effectAllowed = "move";
+                                    e.dataTransfer.setData(
+                                      "text/plain",
+                                      `${group.key}::${lesson.id}::${q.tempId}`,
+                                    );
+                                    setDragQuestion({
+                                      groupKey: group.key,
+                                      lessonId: lesson.id,
+                                      tempId: q.tempId,
+                                    });
+                                    setDragOverQuestion(null);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDragQuestion(null);
+                                    setDragOverQuestion(null);
+                                  }}
+                                  title="برای تغییر ترتیب سوال بکشید"
+                                  className="inline-flex cursor-grab items-center rounded p-1 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 active:cursor-grabbing"
+                                >
+                                  <GripVertical size={15} />
+                                </span>
+                                <span className="text-xs font-bold text-zinc-700">
+                                  سوال {index + 1}
+                                </span>
+                              </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <select
                                   value={q.type}
@@ -1179,8 +1347,10 @@ export default function OnlineExamDesigner({
                               </div>
                             )}
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
+                      )}
                     </div>
                   );
                 })}
