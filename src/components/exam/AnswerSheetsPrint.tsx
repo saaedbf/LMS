@@ -2,16 +2,16 @@
 
 import ExamPrintOverlay from "./ExamPrintOverlay";
 import {
-  ANSWER_SHEET_BARCODE,
   ANSWER_SHEET_FIDUCIALS,
+  ANSWER_SHEET_QR,
   buildAnswerSheetLayout,
   getAnswerSheetPageCount,
 } from "@/lib/examScanner/layout";
+import { buildAnswerSheetToken } from "@/lib/examScanner/barcode";
 import {
-  barcodeRuns,
-  buildAnswerSheetToken,
-  encodeBarcodeBits,
-} from "@/lib/examScanner/barcode";
+  buildAnswerSheetQr,
+  qrMatrixToSvgPath,
+} from "@/lib/examScanner/qr";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 
 function pad(n: number) {
@@ -67,7 +67,7 @@ export default function AnswerSheetsPrint({
   return (
     <ExamPrintOverlay
       title="پاسخ‌برگ‌های A4"
-      hint={`${students.length} دانش‌آموز • هر دانش‌آموز ${pageCount} صفحه • هر صفحه دارای بارکد و حباب‌های ۱ تا ۴ برای هر سوال`}
+      hint={`${students.length} دانش‌آموز • هر دانش‌آموز ${pageCount} صفحه • هر صفحه دارای کد QR و حباب‌های ۱ تا ۴ برای هر سوال`}
       onClose={onClose}
     >
       {students.length === 0 ? (
@@ -95,8 +95,8 @@ export default function AnswerSheetsPrint({
               page: pageIndex + 1,
               pageCount,
             });
-            const bits = encodeBarcodeBits(token);
-            const runs = barcodeRuns(bits);
+            const qr = buildAnswerSheetQr(token);
+            const qrPath = qrMatrixToSvgPath(qr);
             const layout = buildAnswerSheetLayout(questionCount, pageIndex);
 
             return (
@@ -175,38 +175,36 @@ export default function AnswerSheetsPrint({
                   ))}
                 </svg>
 
-                {/* بارکد شناسایی */}
+                {/* کد QR شناسایی */}
                 <div
                   style={{
                     position: "absolute",
-                    left: `${ANSWER_SHEET_BARCODE.x}mm`,
-                    top: `${ANSWER_SHEET_BARCODE.y}mm`,
-                    width: `${ANSWER_SHEET_BARCODE.width}mm`,
-                    height: `${ANSWER_SHEET_BARCODE.height}mm`,
+                    left: `${ANSWER_SHEET_QR.x}mm`,
+                    top: `${ANSWER_SHEET_QR.y}mm`,
+                    width: `${ANSWER_SHEET_QR.width}mm`,
+                    height: `${ANSWER_SHEET_QR.height}mm`,
                     background: "#fff",
-                    padding: "1.2mm",
+                    padding: `${ANSWER_SHEET_QR.padding}mm`,
                     boxSizing: "border-box",
                     overflow: "hidden",
                   }}
                 >
                   <svg
-                    viewBox="0 0 600 40"
-                    preserveAspectRatio="none"
+                    viewBox={`0 0 ${qr.size} ${qr.size}`}
                     width="100%"
                     height="100%"
+                    shapeRendering="crispEdges"
                     style={{ display: "block" }}
+                    aria-label="کد QR شناسایی پاسخ‌برگ"
                   >
-                    <rect x="0" y="0" width="600" height="40" fill="#fff" />
-                    {runs.map((run, i) => (
-                      <rect
-                        key={i}
-                        x={run.start}
-                        y="0"
-                        width={run.width}
-                        height="40"
-                        fill="#000"
-                      />
-                    ))}
+                    <rect
+                      x="0"
+                      y="0"
+                      width={qr.size}
+                      height={qr.size}
+                      fill="#fff"
+                    />
+                    <path d={qrPath} fill="#000" />
                   </svg>
                 </div>
 
@@ -224,10 +222,13 @@ export default function AnswerSheetsPrint({
                   <div
                     style={{
                       textAlign: "center",
-                      fontSize: "11.5pt",
+                      fontSize: "11pt",
                       fontWeight: 800,
                       color: "#111",
                       marginBottom: "1mm",
+                      maxWidth: "112mm",
+                      marginLeft: "auto",
+                      marginRight: "auto",
                     }}
                   >
                     {examTitle || "آزمون"}

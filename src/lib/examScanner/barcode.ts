@@ -304,12 +304,14 @@ type PreparedCandidate = {
   bits: Uint8Array;
   enrollmentStartBit: number;
   enrollmentBitCount: number;
+  candidateEndBit: number;
 };
 
 function prepareCandidate(token: string): PreparedCandidate | null {
   const parsed = parseAnswerSheetToken(token);
   if (!parsed) return null;
   try {
+    const payloadBytes = new TextEncoder().encode(token).length;
     const bits = encodeBarcodeBits(token);
     if (bits.length !== BARCODE_TOTAL_MODULES) return null;
     const examIdBytes = new TextEncoder().encode(parsed.examId).length;
@@ -321,6 +323,10 @@ function prepareCandidate(token: string): PreparedCandidate | null {
       bits: Uint8Array.from(bits),
       enrollmentStartBit: 24 + (examIdBytes + 1) * 8,
       enrollmentBitCount: enrollmentBytes * 8,
+      candidateEndBit: Math.min(
+        PAYLOAD_END_MODULE,
+        24 + payloadBytes * 8,
+      ),
     };
   } catch {
     return null;
@@ -360,9 +366,8 @@ function decodeBarcodeByCandidates(
         ).slice(0, maxRows);
   if (sampledRows.length === 0) return null;
 
-  // ماژول‌هایی که بین همه کاندیدها مشترک‌اند (به‌ویژه بخش examId) برای
-  // بررسی اینکه بارکد واقعاً متعلق به همین آزمون است استفاده می‌شوند و
-  // ماژول‌های متغیر بین کاندیدها برای تشخیص دانش‌آموز/صفحه به کار می‌روند.
+  // بخش مقایسه‌شده بین همه کاندیدها: examId برای بررسی تعلق به آزمون جاری
+  // و بخش اختصاصی هر کاندید (enrollmentId و صفحه) برای تشخیص دانش‌آموز.
   const baseBits = prepared[0].bits;
   const baseParsed = parseAnswerSheetToken(prepared[0].token);
   const examIdBits = baseParsed
@@ -372,34 +377,16 @@ function decodeBarcodeByCandidates(
   for (let i = 0; i < examIdBits; i++) {
     validationIndices.push(24 + i);
   }
-  const variableIndices: number[] = [];
-  for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
-    let same = true;
-    for (let c = 1; c < prepared.length; c++) {
-      if (prepared[c].bits[i] !== baseBits[i]) {
-        same = false;
-        break;
-      }
-    }
-    if (!same) variableIndices.push(i);
-  }
-  let payloadBits = 0;
-  for (let i = 0; i < 8; i++) {
-    payloadBits = (payloadBits << 1) | baseBits[16 + i];
-  }
-  const payloadIndices: number[] = [];
-  for (let i = 0; i < payloadBits * 8; i++) {
-    payloadIndices.push(24 + i);
-  }
-  const scoringIndices =
-    variableIndices.length > 0 ? variableIndices : payloadIndices;
-
   const bestScores = new Float64Array(prepared.length);
-  const bestValidationsCorr = new Float64Array(prepared.length);
+  const bestCandidateScores = new Float64Array(prepared.length);
+  const bestValidationScores = new Float64Array(prepared.length);
   const bestEnrollmentCorr = new Float64Array(prepared.length);
+  const bestEnrollmentError = new Float64Array(prepared.length);
   bestScores.fill(Infinity);
-  bestValidationsCorr.fill(-1);
+  bestCandidateScores.fill(Infinity);
+  bestValidationScores.fill(-1);
   bestEnrollmentCorr.fill(-1);
+  bestEnrollmentError.fill(1);
 
   // اختلاف لبه‌های تشخیص داده‌شده با لبه واقعی معمولاً در حد یکی دو پیکسل است.
   // ترکیب جابه‌جایی لبه چپ و راست را جستجو می‌کنیم تا نمونه‌برداری روی مرکز
@@ -428,45 +415,36 @@ function decodeBarcodeByCandidates(
         aggregate[i] /= sampledRows.length;
       }
 
-      let sx = 0;
-      let sy = 0;
-      let sxx = 0;
-      let syy = 0;
-      let sxy = 0;
-      const nValidation = Math.max(1, validationIndices.length);
+      let validationError = 0;
       for (const idx of validationIndices) {
-        const x = aggregate[idx];
-        const y = baseBits[idx];
-        sx += x;
-        sy += y;
-        sxx += x * x;
-        syy += y * y;
-        sxy += x * y;
+        validationError += moduleError(aggregate[idx], baseBits[idx]);
       }
-      const corrNum = nValidation * sxy - sx * sy;
-      const corrDen = Math.sqrt(
-        Math.max(0, nValidation * sxx - sx * sx) *
-          Math.max(0, nValidation * syy - sy * sy),
-      );
-      const examCorr = corrDen > 1e-9 ? corrNum / corrDen : 0;
+      validationError /= Math.max(1, validationIndices.length);
 
       for (let c = 0; c < prepared.length; c++) {
         const candidate = prepared[c];
         const bits = candidate.bits;
+        // امتیاز هر کاندید روی تمام ۶۰۰ ماژول (شامل الگوهای ثابت و داده)
+        // محاسبه می‌شود تا هم‌ترازی لبه‌ها با کل الگو سنجیده شود؛ امتیازدهی
+        // فقط روی بیت‌های متغیر بین کاندیدها به دلیل تعداد کم آن بیت‌ها
+        // می‌تواند هم‌ترازی را اشتباه انتخاب کند.
         let error = 0;
-        for (const idx of scoringIndices) {
-          error += moduleError(aggregate[idx], bits[idx]);
+        for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
+          error += moduleError(aggregate[i], bits[i]);
         }
-        error /= Math.max(1, scoringIndices.length);
+        error /= BARCODE_TOTAL_MODULES;
         if (error < bestScores[c]) {
           bestScores[c] = error;
-          bestValidationsCorr[c] = examCorr;
+          bestValidationScores[c] = 1 - validationError;
 
           let ex = 0;
           let ey = 0;
           let exx = 0;
           let eyy = 0;
           let exy = 0;
+          let enrollmentError = 0;
+          let candidateError = 0;
+          let candidateCount = 0;
           const start = candidate.enrollmentStartBit;
           const count = Math.max(1, candidate.enrollmentBitCount);
           for (let k = 0; k < count; k++) {
@@ -479,6 +457,15 @@ function decodeBarcodeByCandidates(
             exx += x * x;
             eyy += y * y;
             exy += x * y;
+            enrollmentError += moduleError(x, y);
+          }
+          // بخش اختصاصی هر کاندید (enrollmentId و شماره صفحه) مبنای
+          // رتبه‌بندی بین دانش‌آموزان/صفحات است؛ بخش‌های مشترک examId،
+          // الگوهای ثابت و فضای خالی انتهایی فقط برای هم‌ترازی و
+          // اعتبارسنجی استفاده می‌شوند.
+          for (let idx = start; idx < candidate.candidateEndBit; idx++) {
+            candidateError += moduleError(aggregate[idx], bits[idx]);
+            candidateCount++;
           }
           const eNum = count * exy - ex * ey;
           const eDen = Math.sqrt(
@@ -486,28 +473,35 @@ function decodeBarcodeByCandidates(
               Math.max(0, count * eyy - ey * ey),
           );
           bestEnrollmentCorr[c] = eDen > 1e-9 ? eNum / eDen : 0;
+          bestEnrollmentError[c] = enrollmentError / count;
+          bestCandidateScores[c] =
+            candidateCount > 0 ? candidateError / candidateCount : 1;
         }
       }
     }
   }
 
-  // رتبه‌بندی کاندیدها
+  // رتبه‌بندی کاندیدها بر اساس بخش اختصاصی هر کاندید
   const order = prepared
     .map((_, index) => index)
-    .sort((a, b) => bestScores[a] - bestScores[b]);
+    .sort((a, b) => bestCandidateScores[a] - bestCandidateScores[b]);
   const bestIndex = order[0];
   const bestToken = prepared[bestIndex].token;
   const bestScore = bestScores[bestIndex];
-  const bestCorr = bestValidationsCorr[bestIndex];
+  const bestCandidateScore = bestCandidateScores[bestIndex];
+  const bestValidationScore = bestValidationScores[bestIndex];
   const bestEnrollCorr = bestEnrollmentCorr[bestIndex];
+  const bestEnrollError = bestEnrollmentError[bestIndex];
   if (!Number.isFinite(bestScore)) return null;
 
   // بارکد باید به اندازه کافی با الگوی همین آزمون هم‌خوانی داشته باشد.
-  // هم‌بستگی بخش examId و enrollmentId با الگوی آزمون جاری سنجیده می‌شود تا
-  // برگه‌های آزمون یا دانش‌آموز دیگر به اشتباه برای این دانش‌آموز ثبت نشوند.
-  if (bestScore > 0.42) return null;
-  if (bestCorr < 0.5) return null;
-  if (bestEnrollCorr < 0.5) return null;
+  // بخش examId بررسی می‌کند برگه متعلق به آزمون جاری باشد و بخش
+  // enrollmentId/صفحه مانع ثبت اشتباه دانش‌آموز دیگر می‌شود.
+  if (bestScore > 0.43) return null;
+  if (bestValidationScore < 0.55) return null;
+  if (bestEnrollCorr < 0.4) return null;
+  if (bestEnrollError > 0.385) return null;
+  if (bestCandidateScore > 0.36) return null;
 
   const bestParsed = parseAnswerSheetToken(bestToken);
   if (!bestParsed) return null;
@@ -518,7 +512,7 @@ function decodeBarcodeByCandidates(
   for (const index of order.slice(1)) {
     const parsed = parseAnswerSheetToken(prepared[index].token);
     if (!parsed || parsed.enrollmentId === bestStudentKey) continue;
-    const margin = bestScores[index] - bestScore;
+    const margin = bestCandidateScores[index] - bestCandidateScore;
     if (margin < 0.012) return null;
     break;
   }

@@ -15,6 +15,16 @@ export const ANSWER_SHEET_FIDUCIALS = [
   { key: "BR" as const, cx: 198, cy: 281, size: 8 },
 ];
 
+/** جایگاه QR شناسایی در بالای صفحه A4 (میلی‌متر). */
+export const ANSWER_SHEET_QR = {
+  x: 166,
+  y: 7.5,
+  width: 24,
+  height: 24,
+  padding: 1,
+};
+
+/** جایگاه بارکد خطی نسخه‌های قبلی؛ فقط برای خواندن برگه‌های قدیمی نگه داشته شده است. */
 export const ANSWER_SHEET_BARCODE = {
   x: 24,
   y: 8,

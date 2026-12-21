@@ -3,6 +3,7 @@ import {
   decodeBarcodeFromImageData,
   parseAnswerSheetToken,
 } from "./barcode";
+import { decodeAnswerSheetQrFromImageData } from "./qr";
 import {
   ANSWER_SHEET_FIDUCIALS,
   buildAnswerSheetLayout,
@@ -408,14 +409,20 @@ export function scanAnswerSheetImage(
     }
   }
 
-  onProgress?.("در حال خواندن بارکد...");
-  const token = decodeBarcodeFromImageData(imageData, candidateTokens);
+  onProgress?.("در حال خواندن کد QR/بارکد...");
+  // ابتدا QR (روش اصلی برگه‌های جدید) و در صورت نبودن آن، بارکد خطی
+  // برگه‌های چاپ‌شده قبلی را می‌خوانیم.
+  const token =
+    decodeAnswerSheetQrFromImageData(imageData) ??
+    decodeBarcodeFromImageData(imageData, candidateTokens);
   if (!token) {
-    throw new Error("بارکد برگه خوانده نشد. تصویر باید واضح و صاف باشد.");
+    throw new Error(
+      "کد QR (یا بارکد) برگه خوانده نشد. تصویر باید واضح و صاف باشد.",
+    );
   }
   const parsed = parseAnswerSheetToken(token);
   if (!parsed) {
-    throw new Error("بارکد برگه نامعتبر است.");
+    throw new Error("کد شناسایی برگه نامعتبر است.");
   }
 
   if (parsed.pageCount !== expectedPages) {

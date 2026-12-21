@@ -183,7 +183,7 @@ export default function PrintCenter({
             پاسخ‌برگ‌های A4
           </h2>
           <p className="mt-1 flex-1 text-xs leading-6 text-zinc-500">
-            برای هر دانش‌آموز پاسخ‌برگ A4 با بارکد، اطلاعات آزمون و حباب‌های ۱ تا
+            برای هر دانش‌آموز پاسخ‌برگ A4 با کد QR، اطلاعات آزمون و حباب‌های ۱ تا
             ۴ برای هر سوال چاپ می‌شود. ({students.length} دانش‌آموز •{" "}
             {questions.length} سوال)
           </p>
