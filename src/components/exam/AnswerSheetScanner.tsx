@@ -140,6 +140,10 @@ export default function AnswerSheetScanner({
             imageData,
             orderedQuestions.length,
             (msg) => setProgress(`${file.name}: ${msg}`),
+            {
+              examId,
+              enrollmentIds: students.map((student) => student.enrollmentId),
+            },
           );
 
           if (scanned.examId !== examId) {

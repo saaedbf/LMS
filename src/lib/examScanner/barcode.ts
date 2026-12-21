@@ -16,6 +16,7 @@ export const BARCODE_START_GUARD = [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
 export const BARCODE_END_GUARD = [1, 0, 1, 0, 1, 0, 1, 1];
 const MAX_PAYLOAD_BYTES = 71;
 const PAYLOAD_END_MODULE = BARCODE_TOTAL_MODULES - BARCODE_END_GUARD.length; // 592
+const TOKEN_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export function encodeBarcodeBits(payload: string): number[] {
   const bytes = Array.from(new TextEncoder().encode(payload));
@@ -75,7 +76,7 @@ export function decodeBarcodeBits(bits: number[]): string | null {
   }
 
   try {
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
@@ -117,8 +118,8 @@ export function parseAnswerSheetToken(token: string): {
   const page = Number(pageStr);
   const pageCount = Number(pageCountStr);
   if (
-    !examId ||
-    !enrollmentId ||
+    !TOKEN_ID_RE.test(examId) ||
+    !TOKEN_ID_RE.test(enrollmentId) ||
     !Number.isInteger(page) ||
     !Number.isInteger(pageCount) ||
     page < 1 ||
@@ -130,14 +131,24 @@ export function parseAnswerSheetToken(token: string): {
   return { examId, enrollmentId, page, pageCount };
 }
 
+type RowBarcodeInfo = {
+  offset: number;
+  start: number;
+  end: number;
+  min: number;
+  max: number;
+};
+
 /**
- * تلاش برای خواندن بارکد از یک ردیف افقی از تصویر خاکستری.
+ * پیدا کردن خوشه اصلی بارکد در یک ردیف افقی از تصویر خاکستری.
+ * خوشه‌های عریض‌تر از ۲۵٪ عرض تصویر و دارای حداقل ۶۰ بازه سیاه بررسی می‌شوند
+ * تا نشانه‌های گوشه یا متن‌های اطراف با بارکد اشتباه گرفته نشوند.
  */
-function decodeBarcodeFromRow(
+function findRowBarcodeCluster(
   gray: Uint8ClampedArray,
   width: number,
   y: number,
-): string | null {
+): RowBarcodeInfo | null {
   const offset = y * width;
   let min = 255;
   let max = 0;
@@ -146,11 +157,9 @@ function decodeBarcodeFromRow(
     if (v < min) min = v;
     if (v > max) max = v;
   }
-  if (max - min < 55) return null;
+  if (max - min < 45) return null;
   const threshold = (min + max) / 2;
 
-  // ابتدا بازه‌های سیاه ردیف را پیدا می‌کنیم و خوشه‌ی اصلی بارکد را از
-  // نشانه‌های گوشه و متن‌های اطراف جدا می‌کنیم.
   const runs: { start: number; end: number }[] = [];
   let runStart = -1;
   for (let x = 0; x < width; x++) {
@@ -189,45 +198,385 @@ function decodeBarcodeFromRow(
   clusters.sort(
     (a, b) => b.end - b.start - (a.end - a.start) || b.runs - a.runs,
   );
-  const barcodeCluster = clusters[0];
-  const first = barcodeCluster.start;
-  const last = barcodeCluster.end;
-  if (last - first < width * 0.25) return null;
-  if (barcodeCluster.runs < 60) return null;
 
-  const transitions = barcodeCluster.runs * 2;
-  if (transitions < 80) return null;
-
-  const span = last - first + 1;
-  const bits: number[] = new Array(BARCODE_TOTAL_MODULES);
-  for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
-    const cx = first + ((i + 0.5) * span) / BARCODE_TOTAL_MODULES;
-    const x = Math.min(width - 1, Math.max(0, Math.floor(cx)));
-    bits[i] = gray[offset + x] < threshold ? 1 : 0;
+  for (const cluster of clusters) {
+    const span = cluster.end - cluster.start + 1;
+    if (span < width * 0.25) continue;
+    if (cluster.runs < 60 || cluster.runs * 2 < 80) continue;
+    return {
+      offset,
+      start: cluster.start,
+      end: cluster.end,
+      min,
+      max,
+    };
   }
-
-  return decodeBarcodeBits(bits);
+  return null;
 }
 
 /**
- * تلاش برای خواندن بارکد از ImageData (مرورگر).
+ * نمونه‌برداری از ۶۰۰ ماژول بارکد با میانگین‌گیری سطحی روی پیکسل‌های هر ماژول.
+ * خروجی مقدار تیرگی نرمال‌شده بین ۰ (سفید) و ۱ (سیاه) برای هر ماژول است.
  */
-export function decodeBarcodeFromImageData(imageData: ImageData): string | null {
+function sampleRowProfileInto(
+  out: Float32Array,
+  gray: Uint8ClampedArray,
+  width: number,
+  info: RowBarcodeInfo,
+  startAdjustPx: number,
+  endAdjustPx: number,
+) {
+  const start = info.start + startAdjustPx;
+  const endExclusive = info.end + 1 + endAdjustPx;
+  const span = endExclusive - start;
+  const denom = Math.max(1, info.max - info.min);
+  const { offset } = info;
+
+  if (span <= 0) {
+    out.fill(0);
+    return;
+  }
+
+  for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
+    const x0 = start + (i * span) / BARCODE_TOTAL_MODULES;
+    const x1 = start + ((i + 1) * span) / BARCODE_TOTAL_MODULES;
+    const firstPixel = Math.floor(x0);
+    let lastPixel = Math.ceil(x1);
+    if (lastPixel <= firstPixel) lastPixel = firstPixel + 1;
+
+    let sumGray = 0;
+    let weight = 0;
+    for (let px = firstPixel; px < lastPixel; px++) {
+      if (px < 0 || px >= width) continue;
+      const overlap = Math.min(x1, px + 1) - Math.max(x0, px);
+      if (overlap <= 0) continue;
+      sumGray += gray[offset + px] * overlap;
+      weight += overlap;
+    }
+
+    let grayValue: number;
+    if (weight > 0) {
+      grayValue = sumGray / weight;
+    } else {
+      const nearest = Math.min(
+        width - 1,
+        Math.max(0, Math.floor((x0 + x1) / 2)),
+      );
+      grayValue = gray[offset + nearest];
+    }
+
+    let darkness = (info.max - grayValue) / denom;
+    if (darkness < 0) darkness = 0;
+    else if (darkness > 1) darkness = 1;
+    out[i] = darkness;
+  }
+}
+
+function decodeBarcodeFromInfo(
+  gray: Uint8ClampedArray,
+  width: number,
+  info: RowBarcodeInfo,
+): string | null {
+  const profile = new Float32Array(BARCODE_TOTAL_MODULES);
+  sampleRowProfileInto(profile, gray, width, info, 0, 0);
+  const bits: number[] = new Array(BARCODE_TOTAL_MODULES);
+  for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
+    bits[i] = profile[i] >= 0.5 ? 1 : 0;
+  }
+  const decoded = decodeBarcodeBits(bits);
+  if (!decoded) return null;
+  return parseAnswerSheetToken(decoded) ? decoded : null;
+}
+
+function toGray(imageData: ImageData) {
   const { width, height, data } = imageData;
   const gray = new Uint8ClampedArray(width * height);
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    // ترکیب روشنایی
     gray[p] = Math.round(
       data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114,
     );
   }
+  return gray;
+}
 
-  // بارکد در بخش بالایی برگه قرار دارد؛ برای اطمینان کل تصویر بررسی می‌شود.
-  const maxY = Math.min(height, Math.floor(height * 0.55));
-  const step = Math.max(1, Math.floor(maxY / 700));
-  for (let y = 2; y < maxY; y += step) {
-    const decoded = decodeBarcodeFromRow(gray, width, y);
-    if (decoded) return decoded;
+type PreparedCandidate = {
+  token: string;
+  bits: Uint8Array;
+  enrollmentStartBit: number;
+  enrollmentBitCount: number;
+};
+
+function prepareCandidate(token: string): PreparedCandidate | null {
+  const parsed = parseAnswerSheetToken(token);
+  if (!parsed) return null;
+  try {
+    const bits = encodeBarcodeBits(token);
+    if (bits.length !== BARCODE_TOTAL_MODULES) return null;
+    const examIdBytes = new TextEncoder().encode(parsed.examId).length;
+    const enrollmentBytes = new TextEncoder().encode(
+      parsed.enrollmentId,
+    ).length;
+    return {
+      token,
+      bits: Uint8Array.from(bits),
+      enrollmentStartBit: 24 + (examIdBytes + 1) * 8,
+      enrollmentBitCount: enrollmentBytes * 8,
+    };
+  } catch {
+    return null;
   }
-  return null;
+}
+
+function moduleError(darkness: number, expectedBit: number) {
+  return expectedBit === 1 ? 1 - darkness : darkness;
+}
+
+/**
+ * تلاش برای خواندن بارکد با استفاده از فهرست توکن‌های مورد انتظار (دانش‌آموزان
+ * و صفحات همان آزمون). این روش در برابر خطای چند بیت، لرزش چاپ و کمی انحراف
+ * مقیاس مقاوم است و می‌تواند بارکدهای چاپ‌شده قبلی را هم بازیابی کند.
+ */
+function decodeBarcodeByCandidates(
+  gray: Uint8ClampedArray,
+  width: number,
+  rows: RowBarcodeInfo[],
+  candidateTokens: string[],
+): string | null {
+  const prepared: PreparedCandidate[] = [];
+  for (const token of candidateTokens) {
+    const item = prepareCandidate(token);
+    if (item) prepared.push(item);
+  }
+  if (prepared.length === 0 || rows.length === 0) return null;
+
+  // حداکثر ۳۲ ردیف با فاصله تقریباً یکنواخت از ناحیه بارکد برای میانگین‌گیری.
+  const maxRows = 32;
+  const sampledRows =
+    rows.length <= maxRows
+      ? rows
+      : rows.filter(
+          (_, index) =>
+            index % Math.ceil(rows.length / maxRows) === 0,
+        ).slice(0, maxRows);
+  if (sampledRows.length === 0) return null;
+
+  // ماژول‌هایی که بین همه کاندیدها مشترک‌اند (به‌ویژه بخش examId) برای
+  // بررسی اینکه بارکد واقعاً متعلق به همین آزمون است استفاده می‌شوند و
+  // ماژول‌های متغیر بین کاندیدها برای تشخیص دانش‌آموز/صفحه به کار می‌روند.
+  const baseBits = prepared[0].bits;
+  const baseParsed = parseAnswerSheetToken(prepared[0].token);
+  const examIdBits = baseParsed
+    ? new TextEncoder().encode(baseParsed.examId).length * 8
+    : 0;
+  const validationIndices: number[] = [];
+  for (let i = 0; i < examIdBits; i++) {
+    validationIndices.push(24 + i);
+  }
+  const variableIndices: number[] = [];
+  for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
+    let same = true;
+    for (let c = 1; c < prepared.length; c++) {
+      if (prepared[c].bits[i] !== baseBits[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (!same) variableIndices.push(i);
+  }
+  let payloadBits = 0;
+  for (let i = 0; i < 8; i++) {
+    payloadBits = (payloadBits << 1) | baseBits[16 + i];
+  }
+  const payloadIndices: number[] = [];
+  for (let i = 0; i < payloadBits * 8; i++) {
+    payloadIndices.push(24 + i);
+  }
+  const scoringIndices =
+    variableIndices.length > 0 ? variableIndices : payloadIndices;
+
+  const bestScores = new Float64Array(prepared.length);
+  const bestValidationsCorr = new Float64Array(prepared.length);
+  const bestEnrollmentCorr = new Float64Array(prepared.length);
+  bestScores.fill(Infinity);
+  bestValidationsCorr.fill(-1);
+  bestEnrollmentCorr.fill(-1);
+
+  // اختلاف لبه‌های تشخیص داده‌شده با لبه واقعی معمولاً در حد یکی دو پیکسل است.
+  // ترکیب جابه‌جایی لبه چپ و راست را جستجو می‌کنیم تا نمونه‌برداری روی مرکز
+  // ماژول‌ها بنشیند.
+  const adjustments = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2];
+  const aggregate = new Float32Array(BARCODE_TOTAL_MODULES);
+  const rowProfile = new Float32Array(BARCODE_TOTAL_MODULES);
+
+  for (const leftAdjust of adjustments) {
+    for (const rightAdjust of adjustments) {
+      aggregate.fill(0);
+      for (const row of sampledRows) {
+        sampleRowProfileInto(
+          rowProfile,
+          gray,
+          width,
+          row,
+          leftAdjust,
+          rightAdjust,
+        );
+        for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
+          aggregate[i] += rowProfile[i];
+        }
+      }
+      for (let i = 0; i < BARCODE_TOTAL_MODULES; i++) {
+        aggregate[i] /= sampledRows.length;
+      }
+
+      let sx = 0;
+      let sy = 0;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      const nValidation = Math.max(1, validationIndices.length);
+      for (const idx of validationIndices) {
+        const x = aggregate[idx];
+        const y = baseBits[idx];
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        syy += y * y;
+        sxy += x * y;
+      }
+      const corrNum = nValidation * sxy - sx * sy;
+      const corrDen = Math.sqrt(
+        Math.max(0, nValidation * sxx - sx * sx) *
+          Math.max(0, nValidation * syy - sy * sy),
+      );
+      const examCorr = corrDen > 1e-9 ? corrNum / corrDen : 0;
+
+      for (let c = 0; c < prepared.length; c++) {
+        const candidate = prepared[c];
+        const bits = candidate.bits;
+        let error = 0;
+        for (const idx of scoringIndices) {
+          error += moduleError(aggregate[idx], bits[idx]);
+        }
+        error /= Math.max(1, scoringIndices.length);
+        if (error < bestScores[c]) {
+          bestScores[c] = error;
+          bestValidationsCorr[c] = examCorr;
+
+          let ex = 0;
+          let ey = 0;
+          let exx = 0;
+          let eyy = 0;
+          let exy = 0;
+          const start = candidate.enrollmentStartBit;
+          const count = Math.max(1, candidate.enrollmentBitCount);
+          for (let k = 0; k < count; k++) {
+            const idx = start + k;
+            if (idx >= BARCODE_TOTAL_MODULES) break;
+            const x = aggregate[idx];
+            const y = bits[idx];
+            ex += x;
+            ey += y;
+            exx += x * x;
+            eyy += y * y;
+            exy += x * y;
+          }
+          const eNum = count * exy - ex * ey;
+          const eDen = Math.sqrt(
+            Math.max(0, count * exx - ex * ex) *
+              Math.max(0, count * eyy - ey * ey),
+          );
+          bestEnrollmentCorr[c] = eDen > 1e-9 ? eNum / eDen : 0;
+        }
+      }
+    }
+  }
+
+  // رتبه‌بندی کاندیدها
+  const order = prepared
+    .map((_, index) => index)
+    .sort((a, b) => bestScores[a] - bestScores[b]);
+  const bestIndex = order[0];
+  const bestToken = prepared[bestIndex].token;
+  const bestScore = bestScores[bestIndex];
+  const bestCorr = bestValidationsCorr[bestIndex];
+  const bestEnrollCorr = bestEnrollmentCorr[bestIndex];
+  if (!Number.isFinite(bestScore)) return null;
+
+  // بارکد باید به اندازه کافی با الگوی همین آزمون هم‌خوانی داشته باشد.
+  // هم‌بستگی بخش examId و enrollmentId با الگوی آزمون جاری سنجیده می‌شود تا
+  // برگه‌های آزمون یا دانش‌آموز دیگر به اشتباه برای این دانش‌آموز ثبت نشوند.
+  if (bestScore > 0.42) return null;
+  if (bestCorr < 0.5) return null;
+  if (bestEnrollCorr < 0.5) return null;
+
+  const bestParsed = parseAnswerSheetToken(bestToken);
+  if (!bestParsed) return null;
+
+  // فاصله از کاندیدی با دانش‌آموز دیگر باید معنادار باشد؛ اختلاف صفحات یک
+  // دانش‌آموز فقط چند بیت است و نباید باعث رد شدن شود.
+  const bestStudentKey = bestParsed.enrollmentId;
+  for (const index of order.slice(1)) {
+    const parsed = parseAnswerSheetToken(prepared[index].token);
+    if (!parsed || parsed.enrollmentId === bestStudentKey) continue;
+    const margin = bestScores[index] - bestScore;
+    if (margin < 0.012) return null;
+    break;
+  }
+
+  return bestToken;
+}
+
+/**
+ * تلاش برای خواندن بارکد از ImageData (مرورگر).
+ * در صورت ارائه candidateTokens، ابتدا تلاش دقیق و سپس تطبیق مقاوم با
+ * کاندیدهای همان آزمون انجام می‌شود.
+ */
+export function decodeBarcodeFromImageData(
+  imageData: ImageData,
+  candidateTokens?: string[],
+): string | null {
+  const { width, height } = imageData;
+  const gray = toGray(imageData);
+
+  const candidateSet = candidateTokens?.length
+    ? new Set(candidateTokens)
+    : null;
+
+  // بارکد در بخش بالایی برگه قرار دارد؛ برای اطمینان کل بخش بالایی بررسی می‌شود.
+  const maxY = Math.min(height, Math.floor(height * 0.55));
+  const step = Math.max(1, Math.floor(maxY / 800));
+  const rowInfos: RowBarcodeInfo[] = [];
+  let exactToken: string | null = null;
+
+  for (let y = 2; y < maxY; y += step) {
+    const info = findRowBarcodeCluster(gray, width, y);
+    if (!info) continue;
+
+    if (!exactToken) {
+      const decoded = decodeBarcodeFromInfo(gray, width, info);
+      if (decoded) {
+        if (!candidateSet) return decoded;
+        if (candidateSet.has(decoded)) return decoded;
+        // اگر توکن سالم به نظر می‌رسد اما در فهرست کاندیدهای همین آزمون
+        // نیست، ابتدا تطبیق مقاوم انجام می‌شود تا خطای چند بیتی باعث
+        // تشخیص اشتباه آزمون/دانش‌آموز نشود.
+        exactToken = decoded;
+      }
+    }
+
+    // فقط ردیف‌های متعلق به باند بارکد (عرض کافی) برای تطبیق نرم ذخیره می‌شوند.
+    if (rowInfos.length < 160) rowInfos.push(info);
+  }
+
+  if (candidateTokens?.length && rowInfos.length > 0) {
+    const matched = decodeBarcodeByCandidates(
+      gray,
+      width,
+      rowInfos,
+      candidateTokens,
+    );
+    if (matched) return matched;
+  }
+
+  return exactToken;
 }

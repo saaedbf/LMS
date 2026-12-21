@@ -1,4 +1,8 @@
-import { decodeBarcodeFromImageData, parseAnswerSheetToken } from "./barcode";
+import {
+  buildAnswerSheetToken,
+  decodeBarcodeFromImageData,
+  parseAnswerSheetToken,
+} from "./barcode";
 import {
   ANSWER_SHEET_FIDUCIALS,
   buildAnswerSheetLayout,
@@ -262,9 +266,31 @@ export function scanAnswerSheetImage(
   imageData: ImageData,
   totalQuestions: number,
   onProgress?: (message: string) => void,
+  options?: {
+    examId?: string;
+    enrollmentIds?: string[];
+  },
 ): ScannedSheetResult {
+  const expectedPages = getAnswerSheetPageCount(totalQuestions);
+  let candidateTokens: string[] | undefined;
+  if (options?.examId && options.enrollmentIds?.length) {
+    candidateTokens = [];
+    for (let page = 1; page <= expectedPages; page += 1) {
+      for (const enrollmentId of options.enrollmentIds) {
+        candidateTokens.push(
+          buildAnswerSheetToken({
+            examId: options.examId,
+            enrollmentId,
+            page,
+            pageCount: expectedPages,
+          }),
+        );
+      }
+    }
+  }
+
   onProgress?.("در حال خواندن بارکد...");
-  const token = decodeBarcodeFromImageData(imageData);
+  const token = decodeBarcodeFromImageData(imageData, candidateTokens);
   if (!token) {
     throw new Error("بارکد برگه خوانده نشد. تصویر باید واضح و صاف باشد.");
   }
@@ -273,7 +299,6 @@ export function scanAnswerSheetImage(
     throw new Error("بارکد برگه نامعتبر است.");
   }
 
-  const expectedPages = getAnswerSheetPageCount(totalQuestions);
   if (parsed.pageCount !== expectedPages) {
     throw new Error("تعداد صفحات برگه با تعداد سوالات آزمون هم‌خوانی ندارد.");
   }
