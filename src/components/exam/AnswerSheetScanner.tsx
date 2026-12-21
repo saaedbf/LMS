@@ -5,10 +5,12 @@ import { toast } from "react-toastify";
 import {
   AlertTriangle,
   CheckCircle2,
+  Eye,
   FileImage,
   Loader2,
   ScanLine,
   Upload,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -25,7 +27,9 @@ export type ScanQuestionItem = {
   score: number;
   order: number;
   lessonTitle: string;
+  options?: string[];
   optionsCount?: number;
+  correctOption?: number | null;
 };
 
 export type ScanStudentItem = {
@@ -41,6 +45,16 @@ type FileLog = {
   message: string;
 };
 
+type ScannedQuestionDetail = {
+  questionId: string;
+  order: number;
+  selectedOption: number | null;
+  correctOption: number | null;
+  isCorrect: boolean;
+  score: number;
+  maxScore: number;
+};
+
 type SubmittedResult = {
   enrollmentId: string;
   studentName: string;
@@ -49,7 +63,12 @@ type SubmittedResult = {
   wrongCount: number;
   blankCount: number;
   totalQuestions: number;
+  details: ScannedQuestionDetail[];
 };
+
+function toFaDigits(value: number | string) {
+  return String(value).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+}
 
 export default function AnswerSheetScanner({
   examId,
@@ -68,11 +87,26 @@ export default function AnswerSheetScanner({
   const [logs, setLogs] = useState<FileLog[]>([]);
   const [results, setResults] = useState<SubmittedResult[]>([]);
   const [summary, setSummary] = useState<string | null>(null);
+  const [detailResult, setDetailResult] = useState<SubmittedResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const orderedQuestions = useMemo(
     () => [...questions].sort((a, b) => a.order - b.order),
     [questions],
+  );
+  const questionInfoById = useMemo(
+    () =>
+      new Map(
+        orderedQuestions.map((q, index) => [
+          q.id,
+          {
+            number: index + 1,
+            text: q.text,
+            options: q.options ?? [],
+          },
+        ]),
+      ),
+    [orderedQuestions],
   );
   const pageCount = getAnswerSheetPageCount(orderedQuestions.length);
   const studentsById = useMemo(
@@ -96,6 +130,7 @@ export default function AnswerSheetScanner({
     setLogs([]);
     setResults([]);
     setSummary(null);
+    setDetailResult(null);
   };
 
   const removeFile = (index: number) => {
@@ -116,6 +151,7 @@ export default function AnswerSheetScanner({
     setResults([]);
     setSummary(null);
     setLogs([]);
+    setDetailResult(null);
 
     const aggregated = new Map<
       string,
@@ -394,6 +430,7 @@ export default function AnswerSheetScanner({
                   <th className="py-2 pl-3">غلط</th>
                   <th className="py-2 pl-3">بی‌پاسخ</th>
                   <th className="py-2 pl-3">کل سوالات تستی</th>
+                  <th className="py-2 pl-3">جزئیات</th>
                 </tr>
               </thead>
               <tbody>
@@ -416,10 +453,126 @@ export default function AnswerSheetScanner({
                     <td className="py-2 pl-3 text-zinc-500">
                       {r.totalQuestions}
                     </td>
+                    <td className="py-2 pl-3">
+                      <button
+                        type="button"
+                        onClick={() => setDetailResult(r)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                      >
+                        <Eye size={13} />
+                        مشاهده پاسخ‌ها
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {detailResult && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-900/60 p-3"
+          onClick={() => setDetailResult(null)}
+        >
+          <div
+            className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-zinc-200 p-4">
+              <div>
+                <h3 className="text-sm font-bold text-zinc-800">
+                  جزئیات پاسخ‌برگ {detailResult.studentName}
+                </h3>
+                <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                    صحیح: {toFaDigits(detailResult.correctCount)}
+                  </span>
+                  <span className="rounded-md bg-rose-50 px-2 py-0.5 text-rose-700">
+                    غلط: {toFaDigits(detailResult.wrongCount)}
+                  </span>
+                  <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-zinc-600">
+                    بی‌پاسخ: {toFaDigits(detailResult.blankCount)}
+                  </span>
+                  <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-700">
+                    نمره خام: {toFaDigits(detailResult.totalScore)}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailResult(null)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                title="بستن"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="overflow-auto p-4">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 text-right text-zinc-500">
+                    <th className="py-2 pl-3">شماره</th>
+                    <th className="py-2 pl-3">سوال</th>
+                    <th className="py-2 pl-3">پاسخ علامت‌خورده</th>
+                    <th className="py-2 pl-3">پاسخ صحیح</th>
+                    <th className="py-2 pl-3">وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(detailResult.details ?? []).map((d) => {
+                    const meta = questionInfoById.get(d.questionId);
+                    const isBlank = d.selectedOption === null;
+                    const statusLabel = isBlank
+                      ? "بی‌پاسخ"
+                      : d.isCorrect
+                        ? "صحیح"
+                        : "غلط";
+                    const statusClass = isBlank
+                      ? "bg-zinc-100 text-zinc-600"
+                      : d.isCorrect
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-rose-50 text-rose-700";
+                    const formatAnswer = (option: number | null | undefined) => {
+                      if (option === null || option === undefined) return "—";
+                      const text = meta?.options?.[option];
+                      const label = `گزینه ${toFaDigits(option + 1)}`;
+                      return text ? `${label} — ${text}` : label;
+                    };
+                    return (
+                      <tr
+                        key={d.questionId}
+                        className="border-b border-zinc-100 align-top last:border-0"
+                      >
+                        <td className="py-2 pl-3 text-zinc-500">
+                          {toFaDigits(meta?.number ?? 0)}
+                        </td>
+                        <td className="py-2 pl-3">
+                          <div className="max-w-[320px] whitespace-pre-wrap text-[11px] leading-5 text-zinc-700">
+                            {meta?.text || "—"}
+                          </div>
+                        </td>
+                        <td className="py-2 pl-3 text-zinc-700">
+                          {formatAnswer(d.selectedOption)}
+                        </td>
+                        <td className="py-2 pl-3 text-zinc-700">
+                          {formatAnswer(d.correctOption)}
+                        </td>
+                        <td className="py-2 pl-3">
+                          <span
+                            className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-medium ${statusClass}`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

@@ -2416,9 +2416,9 @@ export async function submitScannedAnswerSheets(input: {
 
     const { exam, students } = access;
     const allowedStudents = new Map(students.map((s) => [s.id, s]));
-    const mcqQuestions = exam.questions.filter(
-      (q) => q.type === "MULTIPLE_CHOICE",
-    );
+    const mcqQuestions = [...exam.questions]
+      .filter((q) => q.type === "MULTIPLE_CHOICE")
+      .sort((a, b) => a.order - b.order);
     const questionIds = mcqQuestions.map((q) => q.id);
     const now = new Date();
     const submitted: {
@@ -2429,6 +2429,15 @@ export async function submitScannedAnswerSheets(input: {
       wrongCount: number;
       blankCount: number;
       totalQuestions: number;
+      details: {
+        questionId: string;
+        order: number;
+        selectedOption: number | null;
+        correctOption: number | null;
+        isCorrect: boolean;
+        score: number;
+        maxScore: number;
+      }[];
     }[] = [];
 
     for (const result of input.results) {
@@ -2483,6 +2492,15 @@ export async function submitScannedAnswerSheets(input: {
       let correctCount = 0;
       let wrongCount = 0;
       let blankCount = 0;
+      const details: {
+        questionId: string;
+        order: number;
+        selectedOption: number | null;
+        correctOption: number | null;
+        isCorrect: boolean;
+        score: number;
+        maxScore: number;
+      }[] = [];
       const rows: {
         attemptId: string;
         questionId: string;
@@ -2504,6 +2522,15 @@ export async function submitScannedAnswerSheets(input: {
           selected >= optionCount
         ) {
           blankCount += 1;
+          details.push({
+            questionId: q.id,
+            order: q.order,
+            selectedOption: null,
+            correctOption: q.correctOption,
+            isCorrect: false,
+            score: 0,
+            maxScore: q.score,
+          });
           continue;
         }
         const isCorrect = selected === q.correctOption;
@@ -2511,6 +2538,15 @@ export async function submitScannedAnswerSheets(input: {
         totalScore += score;
         if (isCorrect) correctCount += 1;
         else wrongCount += 1;
+        details.push({
+          questionId: q.id,
+          order: q.order,
+          selectedOption: selected,
+          correctOption: q.correctOption,
+          isCorrect,
+          score,
+          maxScore: q.score,
+        });
         rows.push({
           attemptId: attempt.id,
           questionId: q.id,
@@ -2543,6 +2579,7 @@ export async function submitScannedAnswerSheets(input: {
         wrongCount,
         blankCount,
         totalQuestions: mcqQuestions.length,
+        details,
       });
     }
 
