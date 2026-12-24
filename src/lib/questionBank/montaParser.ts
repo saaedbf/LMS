@@ -10,8 +10,11 @@ import {
 
 export type ParsedDifficulty = "EASY" | "MEDIUM" | "HARD";
 
+export type ParsedQuestionType = "MULTIPLE_CHOICE" | "DESCRIPTIVE";
+
 export type ParsedBankQuestion = {
   sourceRef: string;
+  type: ParsedQuestionType;
   text: string;
   textHtml: string | null;
   options: string[];
@@ -566,6 +569,22 @@ function extractAnswerHtml(block: string) {
   if (!inner) return null;
   const html = montaAnswerToHtml(inner);
   return html.length > 0 ? html : null;
+}
+
+/**
+ * تشخیص پاسخ تشریحی واقعی (نه فقط تگ‌های خالی مثل <br> یا فرمول بدون محتوا).
+ */
+function hasMeaningfulAnswerHtml(html: string | null) {
+  if (!html) return false;
+  if (/<(?:img|table|svg|video)\b/i.test(html)) return true;
+  const visible = decodeEntities(
+    html
+      .replace(/<annotation\b[\s\S]*?<\/annotation>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  return visible.length > 0;
 }
 
 // ==========================================
@@ -1421,7 +1440,7 @@ function extractChoices(block: string) {
     /<div[^>]*elementname=["']?question\d+/i,
   );
   if (choiceStart === -1) {
-    return { texts: [] as string[], htmls: [] as string[] };
+    return { texts: [] as string[], htmls: [] as string[], count: 0 };
   }
   const answerStart = block
     .slice(choiceStart)
@@ -1432,10 +1451,12 @@ function extractChoices(block: string) {
 
   const texts: string[] = [];
   const htmls: string[] = [];
+  let count = 0;
 
   const openRe = /<div\b[^>]*\bclass=["']?choice(?=["'\s>])[^>]*>/gi;
   let m: RegExpExecArray | null;
   while ((m = openRe.exec(region))) {
+    count += 1;
     const innerStart = m.index + m[0].length;
     const innerEnd = findDivEnd(region, innerStart);
     const inner = region.slice(innerStart, innerEnd);
@@ -1451,7 +1472,7 @@ function extractChoices(block: string) {
     htmls.push(montaAnswerToHtml(inner).trim());
   }
 
-  return { texts, htmls };
+  return { texts, htmls, count };
 }
 
 const QUESTION_NUMBER_DIGITS = "[0-9۰-۹٠-٩]+";
@@ -1574,6 +1595,12 @@ export function parseMontaHtml(html: string): MontaParseResult {
     };
   }
 
+  // فایل‌های کاملاً تشریحی مونتا هیچ گزینه‌ای با کلاس choice ندارند؛ در این
+  // فایل‌ها حتی اگر پاسخ تشریحی خالی باشد سوال با نوع تشریحی وارد می‌شود.
+  // در فایل‌های ترکیبی/تستی، بلوک بدون choice فقط وقتی تشریحی است که پاسخ
+  // تشریحی داشته باشد؛ در غیر این صورت یک سوال تستی/بند ناقص است.
+  const fileHasChoiceMarkup = /class=["']?choice(?=["'\s>])/i.test(html);
+
   for (let i = 0; i < starts.length; i++) {
     const start = starts[i].index;
     const end = i + 1 < starts.length ? starts[i + 1].index : html.length;
@@ -1603,17 +1630,14 @@ export function parseMontaHtml(html: string): MontaParseResult {
     const imageData = extractImages(questionRegion);
     const textHtml = extractQuestionHtml(questionRegion);
     const answerText = extractAnswerText(block);
-    const answerHtml = extractAnswerHtml(block);
+    const rawAnswerHtml = extractAnswerHtml(block);
+    const answerHtml = hasMeaningfulAnswerHtml(rawAnswerHtml)
+      ? rawAnswerHtml
+      : null;
 
-    let correctOption: number | null = null;
-    const answerMatch = block.match(
-      /id=["']?answer\d+[\s\S]{0,5000}?گزینه\s*([0-9۰-۹٠-٩]+)/i,
-    );
-    if (answerMatch) {
-      const n = Number(toEnglishDigits(answerMatch[1]));
-      if (Number.isInteger(n) && n >= 1 && n <= options.length) {
-        correctOption = n - 1;
-      }
+    if (!text) {
+      warnings.push(`سوال ${i + 1}: متن سوال استخراج نشد و آپلود نشد.`);
+      continue;
     }
 
     let difficulty: ParsedDifficulty = "MEDIUM";
@@ -1628,10 +1652,42 @@ export function parseMontaHtml(html: string): MontaParseResult {
       difficulty = normalizeDifficulty(difficulties[difficulties.length - 1]);
     }
 
-    if (!text) {
-      warnings.push(`سوال ${i + 1}: متن سوال استخراج نشد و آپلود نشد.`);
+    const hasChoiceStructure = choices.count > 0;
+    const hasDescriptiveAnswer = Boolean(answerText || answerHtml);
+    const isDescriptive =
+      !hasChoiceStructure && (!fileHasChoiceMarkup || hasDescriptiveAnswer);
+
+    if (isDescriptive) {
+      questions.push({
+        sourceRef: starts[i].id,
+        type: "DESCRIPTIVE",
+        text,
+        textHtml,
+        options: [],
+        optionsHtml: [],
+        correctOption: null,
+        difficulty,
+        chapter: classified.chapter,
+        subtitle: classified.subtitle,
+        lessonTitle: classified.lessonTitle,
+        imageData,
+        answerText,
+        answerHtml,
+      });
       continue;
     }
+
+    let correctOption: number | null = null;
+    const answerMatch = block.match(
+      /id=["']?answer\d+[\s\S]{0,5000}?گزینه\s*([0-9۰-۹٠-٩]+)/i,
+    );
+    if (answerMatch) {
+      const n = Number(toEnglishDigits(answerMatch[1]));
+      if (Number.isInteger(n) && n >= 1 && n <= options.length) {
+        correctOption = n - 1;
+      }
+    }
+
     if (options.length < 2) {
       warnings.push(
         `سوال ${i + 1}: گزینه‌ها کامل استخراج نشدند (${options.length} گزینه) و آپلود نشد.`,
@@ -1639,7 +1695,7 @@ export function parseMontaHtml(html: string): MontaParseResult {
       continue;
     }
     // فقط سوالات تستی (چندگزینه‌ای) در این مسیر وارد می‌شوند؛ سوالی که
-    // متن، حداقل دو گزینه یا پاسخ صحیح مشخص ندارد ناقص است و نباید ثبت شود.
+    // حداقل دو گزینه یا پاسخ صحیح مشخص ندارد ناقص است و نباید ثبت شود.
     if (correctOption === null) {
       warnings.push(
         `سوال ${i + 1}: پاسخ صحیح مشخص نیست و آپلود نشد.`,
@@ -1649,6 +1705,7 @@ export function parseMontaHtml(html: string): MontaParseResult {
 
     questions.push({
       sourceRef: starts[i].id,
+      type: "MULTIPLE_CHOICE",
       text,
       textHtml,
       options,

@@ -694,18 +694,21 @@ export async function importQuestionBankFromHtml(input: {
 
     for (const q of parsed.questions) {
       const sourceRef = `${input.darsPayeReshtehId}:${q.sourceRef}`;
+      const isMultipleChoice = q.type === "MULTIPLE_CHOICE";
       const commonData = {
         chapter: overrideChapter ?? q.chapter ?? parsed.detectedChapter,
         subtitle:
           overrideSubtitle ?? q.subtitle ?? parsed.detectedSubtitle,
         sourceLessonTitle: q.lessonTitle ?? null,
-        type: "MULTIPLE_CHOICE" as OnlineQuestionType,
+        type: q.type as OnlineQuestionType,
         text: q.text,
         textHtml: q.textHtml,
-        options: q.options,
+        options: isMultipleChoice ? q.options : Prisma.DbNull,
         optionsHtml:
-          q.optionsHtml.length === q.options.length ? q.optionsHtml : undefined,
-        correctOption: q.correctOption,
+          isMultipleChoice && q.optionsHtml.length === q.options.length
+            ? q.optionsHtml
+            : Prisma.DbNull,
+        correctOption: isMultipleChoice ? q.correctOption : null,
         difficulty: q.difficulty,
         imageData: q.imageData,
         answerText: q.answerText,
