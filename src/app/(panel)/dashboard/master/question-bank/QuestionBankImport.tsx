@@ -277,6 +277,9 @@ export default function QuestionBankImport({
     } finally {
       setImportingHtml(false);
       setHtmlProgress(null);
+      // پس از پایان آپلود، انتخاب فایل‌ها پاک شود تا کاربر برای آپلود بعدی
+      // مجبور به حذف دستی فایل‌های قبلی نباشد.
+      setHtmlFiles([]);
     }
   }
 
