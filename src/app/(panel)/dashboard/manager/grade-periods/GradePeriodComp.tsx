@@ -47,6 +47,7 @@ import ReportButtons from "./ReportButtons";
 import Link from "next/link";
 import AnswerKeyModal from "./AnswerKeyModal";
 import BulkAnswersModal from "./BulkAnswersModal";
+import ClearGradesModal from "./ClearGradesModal";
 import dynamic from "next/dynamic";
 
 const GradeRegistrationReportPdfButton = dynamic(
@@ -476,6 +477,12 @@ export default function GradePeriodComp({
                               </Link>
                             </>
                           )}
+                          {/* پاک کردن نمرات دوره */}
+                          <ClearGradesModal
+                            gradePeriodId={item.id}
+                            periodTitle={item.title}
+                            compact
+                          />
                           {/* حذف */}
                           <ConfirmModal
                             title="حذف دوره"

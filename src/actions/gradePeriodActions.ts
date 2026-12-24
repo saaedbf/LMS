@@ -364,7 +364,7 @@ export async function updateGradePeriod(input: unknown) {
       });
       if (attemptsCount > 0) {
         return error(
-          "امکان تغییر تنظیمات آزمون آنلاین پس از شروع آزمون توسط دانش‌آموزان وجود ندارد.",
+          "امکان تغییر تنظیمات آزمون آنلاین پس از شروع آزمون توسط دانش‌آموزان وجود ندارد. برای تغییر، ابتدا از صفحه «دوره‌های ثبت نمره» گزینه «پاک کردن نمرات دوره» را اجرا کنید.",
         );
       }
     }
@@ -669,6 +669,61 @@ export async function deleteGradePeriod(id: string) {
   } catch (err) {
     console.error("deleteGradePeriod error:", err);
     return error("خطا در حذف دوره");
+  }
+}
+
+export async function clearGradePeriodGrades(id: string) {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+
+  try {
+    const existing = await prisma.gradePeriod.findFirst({
+      where: {
+        id,
+        schoolId: scope.schoolId,
+        academicYearId: scope.academicYearId,
+      },
+      select: {
+        id: true,
+        lessonPeriods: { select: { id: true } },
+      },
+    });
+    if (!existing) return error("دوره یافت نشد");
+
+    const lessonPeriodIds = existing.lessonPeriods.map((lp) => lp.id);
+
+    const result = await prisma.$transaction(async (tx) => {
+      // پاسخ‌برگ‌های آزمون آنلاین هم باید پاک شوند تا دانش‌آموزان بتوانند
+      // دوباره آزمون بدهند و قفل ویرایش طراحی آزمون برداشته شود.
+      const attempts = await tx.onlineExamAttempt.deleteMany({
+        where: { onlineExam: { gradePeriodId: id } },
+      });
+      const grades =
+        lessonPeriodIds.length > 0
+          ? await tx.grade.deleteMany({
+              where: { gradePeriodLessonId: { in: lessonPeriodIds } },
+            })
+          : { count: 0 };
+      const examAnswers = await tx.studentExamAnswer.deleteMany({
+        where: { gradePeriodId: id },
+      });
+      return {
+        grades: grades.count,
+        attempts: attempts.count,
+        examAnswers: examAnswers.count,
+      };
+    });
+
+    revalidatePath(GRADE_PERIOD_ROUTE);
+    revalidatePath(`${GRADE_PERIOD_ROUTE}/${id}`);
+    revalidatePath(`${GRADE_PERIOD_ROUTE}/${id}/online-exam`);
+    revalidatePath("/dashboard/manager/exams");
+    revalidatePath("/student");
+    revalidatePath("/student/exams");
+    return success(result);
+  } catch (err) {
+    console.error("clearGradePeriodGrades error:", err);
+    return error("خطا در پاک کردن نمرات دوره");
   }
 }
 

@@ -5,6 +5,7 @@ import { Users, ChevronLeft } from "lucide-react";
 import BackButton from "@/components/widgets/Elements/BackButton";
 import { getPayesAndLessonsForAdmin } from "@/actions/adminGradeActions";
 import AdminBulkGradesByPayeModal from "./AdminBulkGradesByPayeModal";
+import ClearGradesModal from "../ClearGradesModal";
 
 export default async function ManagerPeriodClassesPage({
   params,
@@ -65,11 +66,17 @@ export default async function ManagerPeriodClassesPage({
         </div>
 
         {/* ⬅️ دکمه ثبت گروهی برای کل پایه */}
-        <AdminBulkGradesByPayeModal
-          periodId={periodId}
-          payes={payes}
-          gradingType={gradingType}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <AdminBulkGradesByPayeModal
+            periodId={periodId}
+            payes={payes}
+            gradingType={gradingType}
+          />
+          <ClearGradesModal
+            gradePeriodId={periodId}
+            periodTitle={period.title}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
