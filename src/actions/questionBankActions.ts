@@ -670,8 +670,8 @@ export async function importQuestionBankFromHtml(input: {
 
   const html = typeof input.html === "string" ? input.html : "";
   if (!html.trim()) return error("محتوای فایل خالی است");
-  if (html.length > 12_000_000) {
-    return error("حجم فایل HTML بیش از حد مجاز است (حداکثر ۱۲ مگابایت)");
+  if (html.length > 100 * 1024 * 1024) {
+    return error("حجم فایل HTML بیش از حد مجاز است (حداکثر ۱۰۰ مگابایت)");
   }
 
   try {

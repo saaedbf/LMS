@@ -16,7 +16,8 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: {
       // برای ورود گروهی فایل HTML بانک سوال (فایل‌های ذخیره‌شده مونتا بزرگ هستند)
-      bodySizeLimit: "15mb",
+      // کمی بیشتر از سقف ۱۰۰ مگابایتی فایل تا سربار ارسال درخواست هم جا شود.
+      bodySizeLimit: "120mb",
     },
   },
   async redirects() {

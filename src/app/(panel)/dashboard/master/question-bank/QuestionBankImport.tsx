@@ -48,7 +48,7 @@ type HtmlImportFileResult = HtmlImportResult & {
   };
 };
 
-const MAX_HTML_FILE_SIZE = 40 * 1024 * 1024;
+const MAX_HTML_FILE_SIZE = 100 * 1024 * 1024;
 
 function formatFileSize(bytes: number) {
   if (bytes >= 1024 * 1024) {
@@ -132,7 +132,7 @@ export default function QuestionBankImport({
     const oversized = selected.length - valid.length;
     if (oversized > 0) {
       toast.error(
-        `${oversized.toLocaleString("fa-IR")} فایل بزرگ‌تر از ۴۰ مگابایت است و اضافه نشد.`,
+        `${oversized.toLocaleString("fa-IR")} فایل بزرگ‌تر از ۱۰۰ مگابایت است و اضافه نشد.`,
       );
     }
     if (valid.length === 0) return;
@@ -593,7 +593,7 @@ export default function QuestionBankImport({
                 : "انتخاب فایل‌های HTML (یک یا چند فایل)"}
             </span>
             <span className="text-[11px] text-zinc-500">
-              فرمت‌های .htm و .html — حداکثر ۴۰ مگابایت برای هر فایل؛ تصاویر
+              فرمت‌های .htm و .html — حداکثر ۱۰۰ مگابایت برای هر فایل؛ تصاویر
               قبل از آپلود در مرورگر فشرده می‌شوند
             </span>
             <input
