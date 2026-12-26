@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getScope } from "@/lib/auth-helpers";
 import { isScopeError } from "@/lib/auth-helpers-utils";
@@ -7,9 +8,12 @@ import { PERMISSIONS } from "@/lib/permissions";
 import {
   orderExamSeatingStudents,
   type ExamSeatOrderMode,
+  type ExamRoomRange,
   type ExamSeatingStudent,
   type ExamSeatingStudentInput,
 } from "@/lib/examSeating";
+
+const SEAT_NUMBERS_ROUTE = "/dashboard/manager/seat-numbers";
 
 type ActionSuccess<T> = { status: "success"; data: T };
 type ActionError = { status: "error"; error: string };
@@ -20,6 +24,60 @@ function success<T>(data: T): ActionSuccess<T> {
 
 function error(message: string): ActionError {
   return { status: "error", error: message };
+}
+
+function toRoomRange(room: {
+  id: string;
+  name: string;
+  seatStart: number;
+  seatEnd: number;
+}): ExamRoomRange {
+  return {
+    id: room.id,
+    name: room.name,
+    seatStart: room.seatStart,
+    seatEnd: room.seatEnd,
+  };
+}
+
+async function listExamRooms(schoolId: number, academicYearId: number) {
+  const rooms = await prisma.examRoom.findMany({
+    where: { schoolId, academicYearId },
+    select: { id: true, name: true, seatStart: true, seatEnd: true },
+    orderBy: [{ seatStart: "asc" }, { seatEnd: "asc" }, { name: "asc" }],
+  });
+  return rooms.map(toRoomRange);
+}
+
+function validateRoomInput(input: {
+  name: unknown;
+  seatStart: unknown;
+  seatEnd: unknown;
+}):
+  | { ok: true; name: string; seatStart: number; seatEnd: number }
+  | { ok: false; error: string } {
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  const seatStart = Number(input?.seatStart);
+  const seatEnd = Number(input?.seatEnd);
+
+  if (!name) return { ok: false, error: "نام اتاق را وارد کنید" };
+  if (name.length > 80) {
+    return { ok: false, error: "نام اتاق نباید بیشتر از ۸۰ کاراکتر باشد" };
+  }
+  if (!Number.isInteger(seatStart) || seatStart < 1) {
+    return { ok: false, error: "شماره صندلی شروع باید یک عدد مثبت باشد" };
+  }
+  if (!Number.isInteger(seatEnd) || seatEnd < 1) {
+    return { ok: false, error: "شماره صندلی پایان باید یک عدد مثبت باشد" };
+  }
+  if (seatEnd < seatStart) {
+    return {
+      ok: false,
+      error: "شماره صندلی پایان نباید کمتر از شماره صندلی شروع باشد",
+    };
+  }
+
+  return { ok: true, name, seatStart, seatEnd };
 }
 
 export type ExamSeatingSetup = {
@@ -197,5 +255,180 @@ export async function getExamSeatingStudents(input: {
   } catch (err) {
     console.error("getExamSeatingStudents error:", err);
     return error("خطا در دریافت فهرست دانش‌آموزان");
+  }
+}
+
+export async function getExamRooms(): Promise<
+  ActionSuccess<ExamRoomRange[]> | ActionError
+> {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+
+  try {
+    const rooms = await listExamRooms(scope.schoolId, scope.academicYearId);
+    return success(rooms);
+  } catch (err) {
+    console.error("getExamRooms error:", err);
+    return error("خطا در دریافت فهرست اتاق‌ها");
+  }
+}
+
+export async function createExamRoom(input: {
+  name: string;
+  seatStart: number;
+  seatEnd: number;
+}): Promise<ActionSuccess<ExamRoomRange[]> | ActionError> {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+
+  const parsed = validateRoomInput(input);
+  if (!parsed.ok) return error(parsed.error);
+
+  const { schoolId, academicYearId } = scope;
+
+  try {
+    const duplicateName = await prisma.examRoom.findFirst({
+      where: {
+        schoolId,
+        academicYearId,
+        name: { equals: parsed.name, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (duplicateName) {
+      return error("اتاقی با این نام قبلاً تعریف شده است");
+    }
+
+    const overlap = await prisma.examRoom.findFirst({
+      where: {
+        schoolId,
+        academicYearId,
+        seatStart: { lte: parsed.seatEnd },
+        seatEnd: { gte: parsed.seatStart },
+      },
+      select: { name: true },
+    });
+    if (overlap) {
+      return error(
+        `بازه شماره صندلی با اتاق «${overlap.name}» هم‌پوشانی دارد`,
+      );
+    }
+
+    await prisma.examRoom.create({
+      data: {
+        name: parsed.name,
+        seatStart: parsed.seatStart,
+        seatEnd: parsed.seatEnd,
+        schoolId,
+        academicYearId,
+      },
+    });
+
+    revalidatePath(SEAT_NUMBERS_ROUTE);
+    const rooms = await listExamRooms(schoolId, academicYearId);
+    return success(rooms);
+  } catch (err) {
+    console.error("createExamRoom error:", err);
+    return error("خطا در ثبت اتاق");
+  }
+}
+
+export async function updateExamRoom(input: {
+  id: string;
+  name: string;
+  seatStart: number;
+  seatEnd: number;
+}): Promise<ActionSuccess<ExamRoomRange[]> | ActionError> {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+
+  const roomId = typeof input?.id === "string" ? input.id.trim() : "";
+  if (!roomId) return error("شناسه اتاق معتبر نیست");
+
+  const parsed = validateRoomInput(input);
+  if (!parsed.ok) return error(parsed.error);
+
+  const { schoolId, academicYearId } = scope;
+
+  try {
+    const existing = await prisma.examRoom.findFirst({
+      where: { id: roomId, schoolId, academicYearId },
+      select: { id: true },
+    });
+    if (!existing) return error("اتاق موردنظر یافت نشد");
+
+    const duplicateName = await prisma.examRoom.findFirst({
+      where: {
+        schoolId,
+        academicYearId,
+        name: { equals: parsed.name, mode: "insensitive" },
+        NOT: { id: roomId },
+      },
+      select: { id: true },
+    });
+    if (duplicateName) {
+      return error("اتاقی با این نام قبلاً تعریف شده است");
+    }
+
+    const overlap = await prisma.examRoom.findFirst({
+      where: {
+        schoolId,
+        academicYearId,
+        NOT: { id: roomId },
+        seatStart: { lte: parsed.seatEnd },
+        seatEnd: { gte: parsed.seatStart },
+      },
+      select: { name: true },
+    });
+    if (overlap) {
+      return error(
+        `بازه شماره صندلی با اتاق «${overlap.name}» هم‌پوشانی دارد`,
+      );
+    }
+
+    await prisma.examRoom.update({
+      where: { id: roomId },
+      data: {
+        name: parsed.name,
+        seatStart: parsed.seatStart,
+        seatEnd: parsed.seatEnd,
+      },
+    });
+
+    revalidatePath(SEAT_NUMBERS_ROUTE);
+    const rooms = await listExamRooms(schoolId, academicYearId);
+    return success(rooms);
+  } catch (err) {
+    console.error("updateExamRoom error:", err);
+    return error("خطا در ویرایش اتاق");
+  }
+}
+
+export async function deleteExamRoom(input: {
+  id: string;
+}): Promise<ActionSuccess<ExamRoomRange[]> | ActionError> {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+
+  const roomId = typeof input?.id === "string" ? input.id.trim() : "";
+  if (!roomId) return error("شناسه اتاق معتبر نیست");
+
+  const { schoolId, academicYearId } = scope;
+
+  try {
+    const existing = await prisma.examRoom.findFirst({
+      where: { id: roomId, schoolId, academicYearId },
+      select: { id: true },
+    });
+    if (!existing) return error("اتاق موردنظر یافت نشد");
+
+    await prisma.examRoom.delete({ where: { id: roomId } });
+
+    revalidatePath(SEAT_NUMBERS_ROUTE);
+    const rooms = await listExamRooms(schoolId, academicYearId);
+    return success(rooms);
+  } catch (err) {
+    console.error("deleteExamRoom error:", err);
+    return error("خطا در حذف اتاق");
   }
 }

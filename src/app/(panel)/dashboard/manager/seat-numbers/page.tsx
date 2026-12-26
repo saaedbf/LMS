@@ -1,10 +1,16 @@
-import { getExamSeatingSetup } from "@/actions/examSeatingActions";
+import {
+  getExamRooms,
+  getExamSeatingSetup,
+} from "@/actions/examSeatingActions";
 import ExamSeatingComp from "./ExamSeatingComp";
 
 export const dynamic = "force-dynamic";
 
 export default async function ExamSeatingPage() {
-  const setupRes = await getExamSeatingSetup();
+  const [setupRes, roomsRes] = await Promise.all([
+    getExamSeatingSetup(),
+    getExamRooms(),
+  ]);
 
   if (setupRes.status === "error") {
     return (
@@ -16,5 +22,17 @@ export default async function ExamSeatingPage() {
     );
   }
 
-  return <ExamSeatingComp setup={setupRes.data} />;
+  if (roomsRes.status === "error") {
+    return (
+      <div className="mx-auto max-w-3xl space-y-3 p-4">
+        <div className="rounded-lg bg-rose-50 p-4 text-sm text-rose-700">
+          {roomsRes.error}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ExamSeatingComp setup={setupRes.data} initialRooms={roomsRes.data} />
+  );
 }

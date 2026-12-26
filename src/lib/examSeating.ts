@@ -12,6 +12,22 @@ export type ExamSeatingStudent = ExamSeatingStudentInput & {
   seatNumber: number;
 };
 
+export type ExamRoomRange = {
+  id: string;
+  name: string;
+  seatStart: number;
+  seatEnd: number;
+};
+
+export type ExamRoomStudent = ExamSeatingStudent & {
+  rowNumber: number;
+};
+
+export type ExamRoomGroup = {
+  room: ExamRoomRange;
+  students: ExamRoomStudent[];
+};
+
 const faCollator = new Intl.Collator("fa", {
   sensitivity: "base",
   numeric: true,
@@ -61,4 +77,51 @@ export function orderExamSeatingStudents(
     ...item,
     seatNumber: index + 1,
   }));
+}
+
+export function groupExamStudentsByRoom(
+  students: ExamSeatingStudent[],
+  rooms: ExamRoomRange[],
+): { groups: ExamRoomGroup[]; unassigned: ExamRoomStudent[] } {
+  const sortedRooms = [...rooms].sort(
+    (a, b) =>
+      a.seatStart - b.seatStart ||
+      a.seatEnd - b.seatEnd ||
+      faCollator.compare(a.name, b.name),
+  );
+  const sortedStudents = [...students].sort(
+    (a, b) => a.seatNumber - b.seatNumber,
+  );
+
+  const groupMap = new Map<string, ExamRoomGroup>();
+  const groups: ExamRoomGroup[] = sortedRooms.map((room) => {
+    const group: ExamRoomGroup = { room, students: [] };
+    groupMap.set(room.id, group);
+    return group;
+  });
+  const unassigned: ExamRoomStudent[] = [];
+
+  for (const student of sortedStudents) {
+    const room = sortedRooms.find(
+      (item) =>
+        student.seatNumber >= item.seatStart &&
+        student.seatNumber <= item.seatEnd,
+    );
+
+    if (!room) {
+      unassigned.push({
+        ...student,
+        rowNumber: unassigned.length + 1,
+      });
+      continue;
+    }
+
+    const group = groupMap.get(room.id)!;
+    group.students.push({
+      ...student,
+      rowNumber: group.students.length + 1,
+    });
+  }
+
+  return { groups, unassigned };
 }

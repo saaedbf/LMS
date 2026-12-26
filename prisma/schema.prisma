@@ -253,6 +253,7 @@ model School {
   settings           SchoolSettings?
   teacherAbsences    TeacherAbsence[] // ⬅️ اضافه شود
   deputies           DeputyAssignment[] // ⬅️ اضافه شود
+  examRooms          ExamRoom[]
 
   // ⬅️ نوبت مخالف (خودارجاع)
   oppositeSchoolId Int?     @unique
@@ -275,10 +276,28 @@ model AcademicYear {
   gradePeriods       GradePeriod[]
   teacherAbsences    TeacherAbsence[] // ⬅️ اضافه شود
   deputies           DeputyAssignment[] // ⬅️ اضافه شود
+  examRooms          ExamRoom[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
   @@map("academic_year")
+}
+
+model ExamRoom {
+  id             String       @id @default(uuid())
+  name           String
+  seatStart      Int
+  seatEnd        Int
+  schoolId       Int
+  school         School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYearId Int
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([schoolId, academicYearId, name])
+  @@index([schoolId, academicYearId])
+  @@map("exam_room")
 }
 
 model UserAssignment {

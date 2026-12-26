@@ -1,14 +1,19 @@
 "use client";
 
 import ExamPrintOverlay from "./ExamPrintOverlay";
-import type { ExamSeatingStudent } from "@/lib/examSeating";
+import {
+  groupExamStudentsByRoom,
+  type ExamRoomRange,
+  type ExamRoomStudent,
+  type ExamSeatingStudent,
+} from "@/lib/examSeating";
 
 const STUDENTS_PER_COLUMN = 20;
 const STUDENTS_PER_PAGE = STUDENTS_PER_COLUMN * 2;
 
 const cellStyle: React.CSSProperties = {
   border: "0.6pt solid #333",
-  padding: "0.6mm 0.7mm",
+  padding: "0.5mm 0.6mm",
   verticalAlign: "middle",
   overflow: "hidden",
   wordBreak: "break-word",
@@ -36,7 +41,7 @@ function chunk<T>(items: T[], size: number) {
 function SignatureTable({
   students,
 }: {
-  students: (ExamSeatingStudent | undefined)[];
+  students: (ExamRoomStudent | undefined)[];
 }) {
   return (
     <table
@@ -45,22 +50,24 @@ function SignatureTable({
         height: "100%",
         borderCollapse: "collapse",
         tableLayout: "fixed",
-        fontSize: "7.2pt",
+        fontSize: "7pt",
       }}
     >
       <colgroup>
+        <col style={{ width: "8%" }} />
+        <col style={{ width: "21%" }} />
+        <col style={{ width: "15%" }} />
         <col style={{ width: "12%" }} />
-        <col style={{ width: "24%" }} />
-        <col style={{ width: "17%" }} />
-        <col style={{ width: "13%" }} />
-        <col style={{ width: "34%" }} />
+        <col style={{ width: "12%" }} />
+        <col style={{ width: "32%" }} />
       </colgroup>
       <thead>
         <tr>
-          <th style={headCellStyle}>شماره صندلی</th>
+          <th style={headCellStyle}>ردیف</th>
           <th style={headCellStyle}>نام خانوادگی</th>
           <th style={headCellStyle}>نام</th>
           <th style={headCellStyle}>شماره کلاس</th>
+          <th style={headCellStyle}>شماره صندلی</th>
           <th style={headCellStyle}>امضا</th>
         </tr>
       </thead>
@@ -70,12 +77,15 @@ function SignatureTable({
           return (
             <tr key={rowIndex}>
               <td style={{ ...cellStyle, textAlign: "center" }}>
-                {student ? toFaDigits(student.seatNumber) : ""}
+                {student ? toFaDigits(student.rowNumber) : ""}
               </td>
               <td style={cellStyle}>{student?.lastName ?? ""}</td>
               <td style={cellStyle}>{student?.firstName ?? ""}</td>
               <td style={{ ...cellStyle, textAlign: "center" }}>
                 {student?.klassTitle ?? ""}
+              </td>
+              <td style={{ ...cellStyle, textAlign: "center" }}>
+                {student ? toFaDigits(student.seatNumber) : ""}
               </td>
               <td style={cellStyle} />
             </tr>
@@ -88,23 +98,47 @@ function SignatureTable({
 
 export default function AttendanceSignListPrint({
   students,
+  rooms,
   schoolTitle,
   academicYearTitle,
   payeTitle,
   onClose,
 }: {
   students: ExamSeatingStudent[];
+  rooms: ExamRoomRange[];
   schoolTitle: string;
   academicYearTitle: string;
   payeTitle: string;
   onClose: () => void;
 }) {
-  const pages = chunk(students, STUDENTS_PER_PAGE);
+  const { groups, unassigned } = groupExamStudentsByRoom(students, rooms);
+  const allGroups =
+    unassigned.length > 0
+      ? [
+          ...groups,
+          {
+            room: {
+              id: "__unassigned__",
+              name: "بدون اتاق",
+              seatStart: 0,
+              seatEnd: 0,
+            },
+            students: unassigned,
+          },
+        ]
+      : groups;
+
+  const pages = allGroups.flatMap((group) =>
+    chunk(group.students, STUDENTS_PER_PAGE).map((pageStudents) => ({
+      room: group.room,
+      students: pageStudents,
+    })),
+  );
 
   return (
     <ExamPrintOverlay
       title="لیست حضور و غیاب و امضا"
-      hint={`${toFaDigits(students.length)} دانش‌آموز • هر برگه A4 شامل ۲ ستون ۲۰ نفره (۴۰ دانش‌آموز)`}
+      hint={`${toFaDigits(students.length)} دانش‌آموز • ${toFaDigits(allGroups.length)} اتاق • هر برگه A4 شامل ۲ ستون ۲۰ نفره (۴۰ دانش‌آموز)`}
       onClose={onClose}
     >
       {pages.length === 0 ? (
@@ -124,7 +158,8 @@ export default function AttendanceSignListPrint({
           دانش‌آموزی برای چاپ لیست امضا یافت نشد.
         </div>
       ) : (
-        pages.map((pageStudents, pageIndex) => {
+        pages.map((page, pageIndex) => {
+          const pageStudents = page.students;
           const rightColumn = Array.from(
             { length: STUDENTS_PER_COLUMN },
             (_, i) => pageStudents[i],
@@ -136,7 +171,7 @@ export default function AttendanceSignListPrint({
 
           return (
             <div
-              key={pageIndex}
+              key={`${page.room.id}-${pageIndex}`}
               className="exam-print-page"
               style={{
                 width: "210mm",
@@ -168,11 +203,15 @@ export default function AttendanceSignListPrint({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    gap: "3mm",
                     fontSize: "9pt",
                   }}
                 >
                   <span>
                     مدرسه: <strong>{schoolTitle || "مدرسه"}</strong>
+                  </span>
+                  <span style={{ fontSize: "10pt" }}>
+                    اتاق: <strong>{page.room.name}</strong>
                   </span>
                   <span>پایه: {payeTitle}</span>
                 </div>
@@ -212,7 +251,8 @@ export default function AttendanceSignListPrint({
                   textAlign: "center",
                 }}
               >
-                صفحه {toFaDigits(pageIndex + 1)} از {toFaDigits(pages.length)}
+                اتاق {page.room.name} • صفحه {toFaDigits(pageIndex + 1)} از{" "}
+                {toFaDigits(pages.length)}
               </div>
             </div>
           );
