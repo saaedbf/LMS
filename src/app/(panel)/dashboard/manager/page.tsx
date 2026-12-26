@@ -24,6 +24,7 @@ export default async function ManagerDashboardPage() {
     "/dashboard/manager/class-course": PERMISSIONS.MANAGE_CLASS_COURSES,
     "/dashboard/manager/grade-periods": PERMISSIONS.MANAGE_GRADE_PERIODS,
     "/dashboard/manager/exam-print": PERMISSIONS.MANAGE_GRADE_PERIODS,
+    "/dashboard/manager/seat-numbers": PERMISSIONS.MANAGE_GRADE_PERIODS,
     "/dashboard/manager/absence": PERMISSIONS.MANAGE_ABSENCES,
     "/dashboard/manager/disiplinary": PERMISSIONS.MANAGE_DISCIPLINARY,
     "/dashboard/manager/settings": PERMISSIONS.MANAGE_SETTINGS,

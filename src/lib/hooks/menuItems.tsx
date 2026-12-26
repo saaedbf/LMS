@@ -126,6 +126,16 @@ export const managerMenuItems: MenuItem[] = [
     bgColor: "bg-indigo-100",
   },
   {
+    title: "چاپ شماره صندلی و لیست امضا",
+    href: "/dashboard/manager/seat-numbers",
+    spacing: false,
+    subMenu: false,
+    subMenuItems: [],
+    icon: <Printer />,
+    color: "text-teal-600",
+    bgColor: "bg-teal-100",
+  },
+  {
     title: " غیبت و تاخیر دانش آموزان",
     href: "/dashboard/manager/absence",
     spacing: false,
