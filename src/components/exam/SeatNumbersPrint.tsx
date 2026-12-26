@@ -31,7 +31,7 @@ export default function SeatNumbersPrint({
   return (
     <ExamPrintOverlay
       title="چاپ شماره صندلی"
-      hint={`${toFaDigits(students.length)} دانش‌آموز • هر برگه A4 شامل ۱۸ کارت (۶ ستون × ۳ ردیف)`}
+      hint={`${toFaDigits(students.length)} دانش‌آموز • هر برگه A4 شامل ۱۸ کارت (۳ ستون × ۶ ردیف)`}
       onClose={onClose}
     >
       {pages.length === 0 ? (
@@ -73,9 +73,9 @@ export default function SeatNumbersPrint({
                 flex: 1,
                 minHeight: 0,
                 display: "grid",
-                gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-                gridTemplateRows: "repeat(3, minmax(0, 1fr))",
-                gap: "4mm",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gridTemplateRows: "repeat(6, minmax(0, 1fr))",
+                gap: "3.5mm",
               }}
             >
               {Array.from({ length: SEATS_PER_PAGE }, (_, cellIndex) => {
@@ -90,7 +90,7 @@ export default function SeatNumbersPrint({
                     style={{
                       border: "1.5px solid #111",
                       borderRadius: "3mm",
-                      padding: "2.5mm 1.8mm",
+                      padding: "2mm 2.5mm",
                       boxSizing: "border-box",
                       display: "flex",
                       flexDirection: "column",
@@ -103,35 +103,16 @@ export default function SeatNumbersPrint({
                   >
                     <div
                       style={{
-                        fontSize: "7pt",
-                        fontWeight: 600,
-                        color: "#333",
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      شماره صندلی
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "20pt",
-                        fontWeight: 800,
-                        lineHeight: 1,
-                      }}
-                    >
-                      {toFaDigits(student.seatNumber)}
-                    </div>
-                    <div
-                      style={{
                         width: "100%",
-                        borderTop: "1px dashed #9a9a9a",
-                        paddingTop: "1.6mm",
+                        borderBottom: "1px dashed #9a9a9a",
+                        paddingBottom: "1mm",
                       }}
                     >
                       <div
                         style={{
-                          fontSize: "10pt",
+                          fontSize: "11pt",
                           fontWeight: 800,
-                          lineHeight: 1.35,
+                          lineHeight: 1.3,
                           wordBreak: "break-word",
                         }}
                       >
@@ -139,14 +120,46 @@ export default function SeatNumbersPrint({
                       </div>
                       <div
                         style={{
-                          fontSize: "8.5pt",
-                          lineHeight: 1.35,
+                          fontSize: "9pt",
+                          lineHeight: 1.3,
                           wordBreak: "break-word",
                         }}
                       >
                         {student.firstName}
                       </div>
                     </div>
+
+                    <div
+                      style={{
+                        flex: 1,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        lineHeight: 1,
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: "6.5pt",
+                          fontWeight: 600,
+                          color: "#444",
+                          marginBottom: "1mm",
+                        }}
+                      >
+                        شماره صندلی
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "20pt",
+                          fontWeight: 800,
+                          lineHeight: 1,
+                        }}
+                      >
+                        {toFaDigits(student.seatNumber)}
+                      </div>
+                    </div>
+
                     <div
                       style={{
                         width: "100%",
@@ -154,13 +167,13 @@ export default function SeatNumbersPrint({
                         paddingTop: "1mm",
                         fontSize: "7pt",
                         color: "#333",
-                        lineHeight: 1.35,
+                        lineHeight: 1.3,
                       }}
                     >
                       <div>شماره کلاس</div>
                       <div
                         style={{
-                          fontSize: "9pt",
+                          fontSize: "9.5pt",
                           fontWeight: 700,
                           color: "#111",
                           wordBreak: "break-word",
