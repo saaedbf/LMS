@@ -110,17 +110,18 @@ export default function SeatNumbersPrint({
                     >
                       <div
                         style={{
-                          fontSize: "11pt",
+                          fontSize: "14pt",
                           fontWeight: 800,
                           lineHeight: 1.3,
                           wordBreak: "break-word",
+                          paddingBottom: "2mm",
                         }}
                       >
                         {student.lastName}
                       </div>
                       <div
                         style={{
-                          fontSize: "9pt",
+                          fontSize: "10pt",
                           lineHeight: 1.3,
                           wordBreak: "break-word",
                         }}
@@ -133,15 +134,16 @@ export default function SeatNumbersPrint({
                       style={{
                         flex: 1,
                         display: "flex",
-                        flexDirection: "column",
+                        flexDirection: "row",
                         alignItems: "center",
                         justifyContent: "center",
+                        gap: 15,
                         lineHeight: 1,
                       }}
                     >
                       <div
                         style={{
-                          fontSize: "6.5pt",
+                          fontSize: "8pt",
                           fontWeight: 600,
                           color: "#444",
                           marginBottom: "1mm",
@@ -151,7 +153,7 @@ export default function SeatNumbersPrint({
                       </div>
                       <div
                         style={{
-                          fontSize: "20pt",
+                          fontSize: "28pt",
                           fontWeight: 800,
                           lineHeight: 1,
                         }}
