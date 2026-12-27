@@ -9,18 +9,21 @@ import {
 } from "@/lib/examSeating";
 
 const STUDENTS_PER_PAGE = 40;
+const BTITR_FONT_FAMILY =
+  "'B Titr', Btitr, 'Btitr', 'B-Titr', 'Iransans', sans-serif";
 
 const cellStyle: React.CSSProperties = {
   border: "0.6pt solid #333",
-  padding: "0.55mm 0.8mm",
+  padding: "0.45mm 0.8mm",
   verticalAlign: "middle",
   overflow: "hidden",
   wordBreak: "break-word",
+  lineHeight: 1.35,
 };
 
 const headCellStyle: React.CSSProperties = {
   ...cellStyle,
-  fontSize: "8pt",
+  fontSize: "9.5pt",
   fontWeight: 800,
   background: "#f1f5f9",
   textAlign: "center",
@@ -49,7 +52,8 @@ function ClassSeatTable({
         width: "100%",
         borderCollapse: "collapse",
         tableLayout: "fixed",
-        fontSize: "7.8pt",
+        fontSize: "9.5pt",
+        fontFamily: BTITR_FONT_FAMILY,
       }}
     >
       <colgroup>
@@ -133,6 +137,7 @@ export default function ClassSeatNumbersPrint({
             direction: "rtl",
             textAlign: "center",
             fontSize: "12pt",
+            fontFamily: BTITR_FONT_FAMILY,
             color: "#555",
           }}
         >
@@ -151,6 +156,7 @@ export default function ClassSeatNumbersPrint({
               background: "#fff",
               color: "#111",
               direction: "rtl",
+              fontFamily: BTITR_FONT_FAMILY,
               display: "flex",
               flexDirection: "column",
               pageBreakAfter: "always",
@@ -159,9 +165,9 @@ export default function ClassSeatNumbersPrint({
             <div style={{ textAlign: "center", marginBottom: "2mm" }}>
               <div
                 style={{
-                  fontSize: "14pt",
+                  fontSize: "16pt",
                   fontWeight: 800,
-                  lineHeight: 1.4,
+                  lineHeight: 1.5,
                 }}
               >
                 لیست شماره صندلی - کلاس {page.klassTitle}
@@ -173,7 +179,7 @@ export default function ClassSeatNumbersPrint({
                   justifyContent: "space-between",
                   alignItems: "center",
                   gap: "3mm",
-                  fontSize: "8.5pt",
+                  fontSize: "10pt",
                   color: "#333",
                 }}
               >
@@ -192,7 +198,7 @@ export default function ClassSeatNumbersPrint({
             <div
               style={{
                 marginTop: "1.5mm",
-                fontSize: "7pt",
+                fontSize: "8pt",
                 color: "#555",
                 textAlign: "center",
               }}
