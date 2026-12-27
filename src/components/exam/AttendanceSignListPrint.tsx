@@ -54,6 +54,7 @@ function SignatureTable({
     <table
       style={{
         width: "100%",
+        height: "100%",
         borderCollapse: "collapse",
         tableLayout: "fixed",
         fontSize: compact ? "9.2pt" : "10.5pt",
@@ -61,12 +62,12 @@ function SignatureTable({
       }}
     >
       <colgroup>
-        <col style={{ width: "8%" }} />
-        <col style={{ width: "24%" }} />
-        <col style={{ width: "17%" }} />
-        <col style={{ width: "11%" }} />
-        <col style={{ width: "11%" }} />
-        <col style={{ width: "29%" }} />
+        <col style={{ width: "7%" }} />
+        <col style={{ width: "22%" }} />
+        <col style={{ width: "14%" }} />
+        <col style={{ width: "10%" }} />
+        <col style={{ width: "10%" }} />
+        <col style={{ width: "37%" }} />
       </colgroup>
       <thead>
         <tr>
@@ -251,7 +252,7 @@ export default function AttendanceSignListPrint({
               style={{
                 width: "210mm",
                 height: "297mm",
-                padding: "8mm",
+                padding: "7mm 6mm",
                 boxSizing: "border-box",
                 background: "#fff",
                 color: "#111",
@@ -309,9 +310,9 @@ export default function AttendanceSignListPrint({
                 style={{
                   flex: 1,
                   minHeight: 0,
-                  display: hasSecondColumn ? "grid" : "block",
-                  gridTemplateColumns: hasSecondColumn ? "1fr 1fr" : undefined,
-                  gap: "4mm",
+                  display: "grid",
+                  gridTemplateColumns: hasSecondColumn ? "1fr 1fr" : "1fr",
+                  gap: "3mm",
                 }}
               >
                 <SignatureTable
