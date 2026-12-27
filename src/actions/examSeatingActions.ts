@@ -279,13 +279,16 @@ export async function getExamSeatingStudents(input: {
       },
       select: {
         id: true,
-        student: { select: { firstName: true, lastName: true } },
+        student: {
+          select: { nationalCode: true, firstName: true, lastName: true },
+        },
         klass: { select: { id: true, title: true } },
       },
     });
 
     const rows: ExamSeatingStudentInput[] = enrollments.map((enrollment) => ({
       enrollmentId: enrollment.id,
+      nationalCode: enrollment.student.nationalCode,
       firstName: enrollment.student.firstName,
       lastName: enrollment.student.lastName,
       klassId: enrollment.klass.id,
@@ -403,7 +406,9 @@ export async function getExamSeatingStudentsForAllGrades(input: {
       select: {
         id: true,
         payeId: true,
-        student: { select: { firstName: true, lastName: true } },
+        student: {
+          select: { nationalCode: true, firstName: true, lastName: true },
+        },
         klass: { select: { id: true, title: true } },
       },
     });
@@ -413,6 +418,7 @@ export async function getExamSeatingStudentsForAllGrades(input: {
       const list = rowsByPaye.get(enrollment.payeId) ?? [];
       list.push({
         enrollmentId: enrollment.id,
+        nationalCode: enrollment.student.nationalCode,
         firstName: enrollment.student.firstName,
         lastName: enrollment.student.lastName,
         klassId: enrollment.klass.id,

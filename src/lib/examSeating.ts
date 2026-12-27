@@ -2,6 +2,7 @@ export type ExamSeatOrderMode = "CLASS_SURNAME" | "SURNAME" | "RANDOM";
 
 export type ExamSeatingStudentInput = {
   enrollmentId: string;
+  nationalCode: string;
   firstName: string;
   lastName: string;
   klassId: string;
@@ -148,6 +149,24 @@ export function groupExamStudentsByRoom(
   }
 
   return { groups, unassigned };
+}
+
+export function resolveExamRoomName(
+  seatNumber: number,
+  rooms: ExamRoomRange[],
+) {
+  const room = [...rooms]
+    .sort(
+      (a, b) =>
+        a.seatStart - b.seatStart ||
+        a.seatEnd - b.seatEnd ||
+        faCollator.compare(a.name, b.name),
+    )
+    .find(
+      (item) => seatNumber >= item.seatStart && seatNumber <= item.seatEnd,
+    );
+
+  return room?.name ?? "بدون اتاق";
 }
 
 export function buildExamClassSeatLists(

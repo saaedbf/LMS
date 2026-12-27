@@ -5,6 +5,7 @@ import {
   Loader2,
   Printer,
   FileText,
+  FileSpreadsheet,
   List,
   Users,
   ChevronDown,
@@ -13,6 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { toast } from "react-toastify";
 import type { ExamSeatingSetup } from "@/actions/examSeatingActions";
 import {
   createExamRoom,
@@ -23,11 +25,13 @@ import {
 } from "@/actions/examSeatingActions";
 import {
   groupExamStudentsByRoom,
+  resolveExamRoomName,
   type ExamRoomRange,
   type ExamSeatOrderMode,
   type ExamSeatingGradeGroup,
   type ExamSeatingStudent,
 } from "@/lib/examSeating";
+import { exportToExcel } from "@/lib/utils/exportExcel";
 import TitlePage from "@/components/widgets/TitlePage";
 import BackButton from "@/components/widgets/Elements/BackButton";
 import SearchableSelect from "@/components/widgets/Elements/SearchableSelect";
@@ -306,6 +310,43 @@ export default function ExamSeatingComp({
     } finally {
       setRoomSaving(false);
     }
+  };
+
+  const handleExportSeatExcel = () => {
+    if (displayStudents.length === 0) {
+      toast.warn("داده‌ای برای خروجی وجود ندارد");
+      return;
+    }
+
+    const rows = displayStudents.map((student) => ({
+      nationalCode: student.nationalCode,
+      lastName: student.lastName,
+      firstName: student.firstName,
+      klassTitle: student.klassTitle,
+      seatNumber: student.seatNumber,
+      roomName: resolveExamRoomName(student.seatNumber, rooms),
+    }));
+
+    const result = exportToExcel({
+      data: rows,
+      fileName: `لیست-شماره-صندلی-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "شماره صندلی",
+      columns: [
+        { key: "nationalCode", title: "کد ملی", width: 16 },
+        { key: "lastName", title: "نام خانوادگی", width: 20 },
+        { key: "firstName", title: "نام", width: 16 },
+        { key: "klassTitle", title: "شماره کلاس", width: 14 },
+        { key: "seatNumber", title: "شماره صندلی", width: 14 },
+        { key: "roomName", title: "محل استقرار", width: 24 },
+      ],
+    });
+
+    if (!result.ok) {
+      toast.warn(result.message ?? "داده‌ای برای خروجی وجود ندارد");
+      return;
+    }
+
+    toast.success(`فایل اکسل (${toFaDigits(rows.length)} رکورد) دانلود شد`);
   };
 
   return (
@@ -720,6 +761,16 @@ export default function ExamSeatingComp({
         >
           <Printer size={17} />
           چاپ شماره صندلی
+        </button>
+        <button
+          type="button"
+          onClick={handleExportSeatExcel}
+          disabled={!canPrint}
+          title="خروجی اکسل لیست شماره صندلی"
+          className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <FileSpreadsheet size={17} />
+          خروجی اکسل
         </button>
       </div>
 
