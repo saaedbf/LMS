@@ -67,6 +67,12 @@ export default async function ListStudentPage({ searchParams }: Props) {
         title: true,
         doreTahsiliId: true,
         oppositeSchoolId: true, // ⬅️ این را اضافه کن
+        oppositeSchool: {
+          select: {
+            id: true,
+            title: true,
+          },
+        },
         doreTahsili: {
           select: {
             payes: {
@@ -133,6 +139,7 @@ export default async function ListStudentPage({ searchParams }: Props) {
       schoolId={schoolId}
       academicYearId={academicYearId}
       hasOppositeSchool={!!school.oppositeSchoolId} // ⬅️ این را بده
+      exportOppositeSchoolTitle={school.oppositeSchool?.title ?? null}
       payes={school.doreTahsili.payes.map((item) => ({
         value: item.id,
         label: item.title,

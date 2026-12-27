@@ -106,6 +106,7 @@ type Props = {
   reshtehTahsilis: Option[];
   klasses: KlassOption[];
   hasOppositeSchool: boolean;
+  exportOppositeSchoolTitle?: string | null;
 };
 
 export default function StudentComp({
@@ -118,6 +119,7 @@ export default function StudentComp({
   reshtehTahsilis,
   klasses,
   hasOppositeSchool,
+  exportOppositeSchoolTitle,
 }: Props) {
   const [openCreate, setOpenCreate] = React.useState(false);
   const [resettingStudentId, setResettingStudentId] = React.useState<
@@ -144,6 +146,7 @@ export default function StudentComp({
   const [transferring, setTransferring] = useState(false);
   const [loadingOpposite, setLoadingOpposite] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportBothShifts, setExportBothShifts] = useState(false);
   const handleResetStudentPassword = async (student: Student) => {
     if (!student.phone?.trim()) {
       toast.error(
@@ -251,7 +254,10 @@ export default function StudentComp({
   const handleExportExcel = async () => {
     setExporting(true);
     try {
-      const allStudents = await getAllStudentsForExport();
+      const includeBothShifts = hasOppositeSchool && exportBothShifts;
+      const allStudents = await getAllStudentsForExport({
+        includeBothShifts,
+      });
 
       if (!allStudents || allStudents.length === 0) {
         toast.warn("داده‌ای برای خروجی وجود ندارد");
@@ -260,7 +266,7 @@ export default function StudentComp({
 
       exportToExcel({
         data: allStudents,
-        fileName: `دانش‌آموزان-${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: `دانش‌آموزان${includeBothShifts ? "-هر-دو-نوبت" : ""}-${new Date().toISOString().slice(0, 10)}.xlsx`,
         sheetName: "دانش‌آموزان",
         columns: [
           { key: "nationalCode", title: "کد ملی", width: 15 },
@@ -268,6 +274,18 @@ export default function StudentComp({
           { key: "lastName", title: "نام خانوادگی", width: 18 },
           { key: "fatherName", title: "نام پدر", width: 15 },
           { key: "phone", title: "شماره تماس", width: 15 },
+          {
+            key: "schoolCode",
+            title: "کد مدرسه",
+            width: 14,
+            render: (row) => row.enrollments[0]?.school?.id ?? "-",
+          },
+          {
+            key: "schoolTitle",
+            title: "نام مدرسه",
+            width: 22,
+            render: (row) => row.enrollments[0]?.school?.title ?? "-",
+          },
           {
             key: "klassTitle",
             title: "کلاس",
@@ -365,7 +383,26 @@ export default function StudentComp({
                 />
               </ActionModal>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {hasOppositeSchool && (
+                  <label
+                    title={
+                      exportOppositeSchoolTitle
+                        ? `دانش‌آموزان هر دو نوبت (نوبت مخالف: ${exportOppositeSchoolTitle})`
+                        : "دانش‌آموزان هر دو نوبت در خروجی اکسل قرار می‌گیرند"
+                    }
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={exportBothShifts}
+                      onChange={(e) => setExportBothShifts(e.target.checked)}
+                      disabled={exporting}
+                      className="h-4 w-4 accent-indigo-600"
+                    />
+                    <span>خروجی از هر دو نوبت</span>
+                  </label>
+                )}
                 <ExportExcelBtn
                   onClick={handleExportExcel}
                   loading={exporting}

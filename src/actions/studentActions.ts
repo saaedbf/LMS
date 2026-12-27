@@ -547,30 +547,54 @@ export async function getStudents(
     return { items: [], total: 0 };
   }
 }
-export async function getAllStudentsForExport() {
+export async function getAllStudentsForExport(options?: {
+  includeBothShifts?: boolean;
+}) {
   const scope = await getScope(PERMISSIONS.MANAGE_STUDENTS);
   if (isScopeError(scope)) return [];
 
   const { schoolId, academicYearId } = scope;
 
-  return prisma.student.findMany({
+  let schoolIds = [schoolId];
+
+  if (options?.includeBothShifts) {
+    const school = await prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { oppositeSchoolId: true },
+    });
+
+    if (school?.oppositeSchoolId) {
+      schoolIds = Array.from(new Set([schoolId, school.oppositeSchoolId]));
+    }
+  }
+
+  const students = await prisma.student.findMany({
     where: {
       enrollments: {
-        some: { schoolId, academicYearId },
+        some: { schoolId: { in: schoolIds }, academicYearId },
       },
     },
     include: {
       enrollments: {
-        where: { schoolId, academicYearId },
+        where: { schoolId: { in: schoolIds }, academicYearId },
         include: {
+          school: { select: { id: true, title: true } },
           klass: { select: { id: true, title: true } },
           paye: { select: { id: true, title: true } },
           reshtehTahsili: { select: { id: true, title: true } },
         },
         orderBy: { createdAt: "desc" },
-        take: 1,
       },
     },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
   });
+
+  // اگر دانش‌آموز در هر دو نوبت ثبت‌نام داشته باشد، برای هر ثبت‌نام یک ردیف
+  // در خروجی قرار می‌گیرد تا اطلاعات هر دو مدرسه/نوبت کامل باشد.
+  return students.flatMap((student) =>
+    student.enrollments.map((enrollment) => ({
+      ...student,
+      enrollments: [enrollment],
+    })),
+  );
 }
