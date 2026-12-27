@@ -5,6 +5,7 @@ import {
   groupExamStudentsByRoom,
   type ExamRoomRange,
   type ExamRoomStudent,
+  type ExamSeatingGradeGroup,
   type ExamSeatingStudent,
 } from "@/lib/examSeating";
 
@@ -102,6 +103,7 @@ export default function AttendanceSignListPrint({
   schoolTitle,
   academicYearTitle,
   payeTitle,
+  gradeGroups,
   onClose,
 }: {
   students: ExamSeatingStudent[];
@@ -109,36 +111,56 @@ export default function AttendanceSignListPrint({
   schoolTitle: string;
   academicYearTitle: string;
   payeTitle: string;
+  gradeGroups?: ExamSeatingGradeGroup[];
   onClose: () => void;
 }) {
-  const { groups, unassigned } = groupExamStudentsByRoom(students, rooms);
-  const allGroups =
-    unassigned.length > 0
-      ? [
-          ...groups,
-          {
-            room: {
-              id: "__unassigned__",
-              name: "بدون اتاق",
-              seatStart: 0,
-              seatEnd: 0,
-            },
-            students: unassigned,
-          },
-        ]
-      : groups;
+  const sections =
+    gradeGroups && gradeGroups.length > 0
+      ? gradeGroups.map((group) => ({
+          title: group.payeTitle,
+          students: group.students,
+        }))
+      : [{ title: payeTitle, students }];
 
-  const pages = allGroups.flatMap((group) =>
-    chunk(group.students, STUDENTS_PER_PAGE).map((pageStudents) => ({
-      room: group.room,
-      students: pageStudents,
-    })),
+  const pages = sections.flatMap((section) => {
+    const { groups, unassigned } = groupExamStudentsByRoom(
+      section.students,
+      rooms,
+    );
+    const allGroups =
+      unassigned.length > 0
+        ? [
+            ...groups,
+            {
+              room: {
+                id: "__unassigned__",
+                name: "بدون اتاق",
+                seatStart: 0,
+                seatEnd: 0,
+              },
+              students: unassigned,
+            },
+          ]
+        : groups;
+
+    return allGroups.flatMap((group) =>
+      chunk(group.students, STUDENTS_PER_PAGE).map((pageStudents) => ({
+        gradeTitle: section.title,
+        room: group.room,
+        students: pageStudents,
+      })),
+    );
+  });
+
+  const totalStudents = sections.reduce(
+    (sum, section) => sum + section.students.length,
+    0,
   );
 
   return (
     <ExamPrintOverlay
       title="لیست حضور و غیاب و امضا"
-      hint={`${toFaDigits(students.length)} دانش‌آموز • ${toFaDigits(allGroups.length)} اتاق • هر برگه A4 شامل ۲ ستون ۲۰ نفره (۴۰ دانش‌آموز)`}
+      hint={`${toFaDigits(totalStudents)} دانش‌آموز • ${toFaDigits(pages.length)} صفحه • هر برگه A4 شامل ۲ ستون ۲۰ نفره (۴۰ دانش‌آموز)`}
       onClose={onClose}
     >
       {pages.length === 0 ? (
@@ -171,7 +193,7 @@ export default function AttendanceSignListPrint({
 
           return (
             <div
-              key={`${page.room.id}-${pageIndex}`}
+              key={`${page.gradeTitle}-${page.room.id}-${pageIndex}`}
               className="exam-print-page"
               style={{
                 width: "210mm",
@@ -213,7 +235,7 @@ export default function AttendanceSignListPrint({
                   <span style={{ fontSize: "10pt" }}>
                     اتاق: <strong>{page.room.name}</strong>
                   </span>
-                  <span>پایه: {payeTitle}</span>
+                  <span>پایه: {page.gradeTitle}</span>
                 </div>
               </div>
 

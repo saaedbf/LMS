@@ -9,8 +9,10 @@ import {
   orderExamSeatingStudents,
   type ExamSeatOrderMode,
   type ExamRoomRange,
+  type ExamSeatingGradeGroup,
   type ExamSeatingStudent,
   type ExamSeatingStudentInput,
+  type FirstCycleGradeKey,
 } from "@/lib/examSeating";
 
 const SEAT_NUMBERS_ROUTE = "/dashboard/manager/seat-numbers";
@@ -86,7 +88,51 @@ export type ExamSeatingSetup = {
   hasOppositeSchool: boolean;
   oppositeSchoolTitle: string | null;
   payes: { id: number; title: string }[];
+  firstCyclePayes: {
+    payeId: number;
+    title: string;
+    gradeKey: FirstCycleGradeKey;
+  }[] | null;
 };
+
+function normalizePersianText(value: string) {
+  return (value ?? "")
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, "")
+    .trim();
+}
+
+function getFirstCyclePayes(payes: { id: number; title: string }[]) {
+  const gradeMatchers: {
+    gradeKey: FirstCycleGradeKey;
+    keyword: string;
+  }[] = [
+    { gradeKey: "7", keyword: "هفتم" },
+    { gradeKey: "8", keyword: "هشتم" },
+    { gradeKey: "9", keyword: "نهم" },
+  ];
+
+  const matched: {
+    payeId: number;
+    title: string;
+    gradeKey: FirstCycleGradeKey;
+  }[] = [];
+
+  for (const matcher of gradeMatchers) {
+    const paye = payes.find((item) =>
+      normalizePersianText(item.title).includes(matcher.keyword),
+    );
+    if (!paye) return null;
+    matched.push({
+      payeId: paye.id,
+      title: paye.title,
+      gradeKey: matcher.gradeKey,
+    });
+  }
+
+  return matched;
+}
 
 export async function getExamSeatingSetup(): Promise<
   ActionSuccess<ExamSeatingSetup> | ActionError
@@ -146,12 +192,15 @@ export async function getExamSeatingSetup(): Promise<
       (a, b) => a.id - b.id,
     );
 
+    const firstCyclePayes = getFirstCyclePayes(payes);
+
     return success({
       schoolTitle: school.title,
       academicYearTitle: academicYear.title,
       hasOppositeSchool: Boolean(school.oppositeSchoolId),
       oppositeSchoolTitle: school.oppositeSchool?.title ?? null,
       payes,
+      firstCyclePayes,
     });
   } catch (err) {
     console.error("getExamSeatingSetup error:", err);
@@ -255,6 +304,142 @@ export async function getExamSeatingStudents(input: {
   } catch (err) {
     console.error("getExamSeatingStudents error:", err);
     return error("خطا در دریافت فهرست دانش‌آموزان");
+  }
+}
+
+export async function getExamSeatingStudentsForAllGrades(input: {
+  includeBothShifts?: boolean;
+  orderMode: ExamSeatOrderMode;
+}): Promise<
+  | ActionSuccess<{
+      grades: ExamSeatingGradeGroup[];
+      schoolTitle: string;
+      academicYearTitle: string;
+      includeBothShiftsUsed: boolean;
+    }>
+  | ActionError
+> {
+  const scope = await getScope(PERMISSIONS.MANAGE_GRADE_PERIODS);
+  if (isScopeError(scope)) return error(scope.error);
+
+  const validModes: ExamSeatOrderMode[] = [
+    "CLASS_SURNAME",
+    "SURNAME",
+    "RANDOM",
+  ];
+  const orderMode = input?.orderMode;
+  if (!validModes.includes(orderMode)) {
+    return error("ترتیب انتخاب‌شده معتبر نیست");
+  }
+
+  try {
+    const [school, academicYear] = await Promise.all([
+      prisma.school.findUnique({
+        where: { id: scope.schoolId },
+        select: {
+          id: true,
+          title: true,
+          oppositeSchoolId: true,
+          doreTahsili: {
+            select: {
+              payes: {
+                select: { id: true, title: true },
+                orderBy: { id: "asc" },
+              },
+            },
+          },
+          oppositeSchool: {
+            select: {
+              doreTahsili: {
+                select: {
+                  payes: {
+                    select: { id: true, title: true },
+                    orderBy: { id: "asc" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+      prisma.academicYear.findUnique({
+        where: { id: scope.academicYearId },
+        select: { title: true },
+      }),
+    ]);
+
+    if (!school) return error("مدرسه فعال یافت نشد");
+    if (!academicYear) return error("سال تحصیلی فعال یافت نشد");
+
+    const payeMap = new Map<number, string>();
+    for (const paye of school.doreTahsili.payes) {
+      payeMap.set(paye.id, paye.title);
+    }
+    for (const paye of school.oppositeSchool?.doreTahsili.payes ?? []) {
+      if (!payeMap.has(paye.id)) payeMap.set(paye.id, paye.title);
+    }
+
+    const allPayes = Array.from(payeMap, ([id, title]) => ({ id, title }));
+    const firstCyclePayes = getFirstCyclePayes(allPayes);
+    if (!firstCyclePayes) {
+      return error(
+        "گزینه «هر سه پایه» فقط برای مدارس دوره اول متوسطه در دسترس است",
+      );
+    }
+
+    const includeBothShiftsUsed = Boolean(
+      input?.includeBothShifts && school.oppositeSchoolId,
+    );
+    const schoolIds = includeBothShiftsUsed
+      ? Array.from(new Set([school.id, school.oppositeSchoolId!]))
+      : [school.id];
+
+    const enrollments = await prisma.studentEnrollment.findMany({
+      where: {
+        academicYearId: scope.academicYearId,
+        payeId: { in: firstCyclePayes.map((item) => item.payeId) },
+        schoolId: { in: schoolIds },
+      },
+      select: {
+        id: true,
+        payeId: true,
+        student: { select: { firstName: true, lastName: true } },
+        klass: { select: { id: true, title: true } },
+      },
+    });
+
+    const rowsByPaye = new Map<number, ExamSeatingStudentInput[]>();
+    for (const enrollment of enrollments) {
+      const list = rowsByPaye.get(enrollment.payeId) ?? [];
+      list.push({
+        enrollmentId: enrollment.id,
+        firstName: enrollment.student.firstName,
+        lastName: enrollment.student.lastName,
+        klassId: enrollment.klass.id,
+        klassTitle: enrollment.klass.title,
+      });
+      rowsByPaye.set(enrollment.payeId, list);
+    }
+
+    const grades: ExamSeatingGradeGroup[] = firstCyclePayes.map((item) => ({
+      payeId: item.payeId,
+      payeTitle: item.title,
+      gradeKey: item.gradeKey,
+      students: orderExamSeatingStudents(
+        rowsByPaye.get(item.payeId) ?? [],
+        orderMode,
+      ),
+    }));
+
+    return success({
+      grades,
+      schoolTitle: school.title,
+      academicYearTitle: academicYear.title,
+      includeBothShiftsUsed,
+    });
+  } catch (err) {
+    console.error("getExamSeatingStudentsForAllGrades error:", err);
+    return error("خطا در دریافت فهرست دانش‌آموزان سه پایه");
   }
 }
 

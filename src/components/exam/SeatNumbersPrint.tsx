@@ -1,9 +1,15 @@
 "use client";
 
 import ExamPrintOverlay from "./ExamPrintOverlay";
-import type { ExamSeatingStudent } from "@/lib/examSeating";
+import {
+  buildAllGradesSeatPages,
+  type ExamSeatingGradeGroup,
+  type ExamSeatingStudent,
+} from "@/lib/examSeating";
 
-const SEATS_PER_PAGE = 18;
+const SEATS_PER_PAGE = 30;
+const SEAT_COLUMNS = 3;
+const SEAT_ROWS = 10;
 
 function toFaDigits(value: number | string) {
   return String(value).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
@@ -20,21 +26,43 @@ function chunk<T>(items: T[], size: number) {
 export default function SeatNumbersPrint({
   students,
   payeTitle,
+  allGrades,
   onClose,
 }: {
   students: ExamSeatingStudent[];
   payeTitle: string;
+  allGrades?: ExamSeatingGradeGroup[];
   onClose: () => void;
 }) {
-  const pages = chunk(students, SEATS_PER_PAGE);
+  const isAllGrades = Boolean(allGrades && allGrades.length > 0);
+  const renderPages = isAllGrades
+    ? buildAllGradesSeatPages(
+        allGrades!,
+        SEAT_ROWS,
+        SEAT_COLUMNS,
+      ).map((page) => ({
+        slots: page.columns.flat(),
+        columnFlow: true,
+      }))
+    : chunk(students, SEATS_PER_PAGE).map((pageStudents) => ({
+        slots: Array.from(
+          { length: SEATS_PER_PAGE },
+          (_, index) => pageStudents[index],
+        ),
+        columnFlow: false,
+      }));
+
+  const totalStudents = isAllGrades
+    ? allGrades!.reduce((sum, group) => sum + group.students.length, 0)
+    : students.length;
 
   return (
     <ExamPrintOverlay
       title="چاپ شماره صندلی"
-      hint={`${toFaDigits(students.length)} دانش‌آموز • هر برگه A4 شامل ۱۸ کارت (۳ ستون × ۶ ردیف)`}
+      hint={`${toFaDigits(totalStudents)} دانش‌آموز • هر برگه A4 شامل ${toFaDigits(SEATS_PER_PAGE)} کارت (۳ ستون × ۱۰ ردیف)`}
       onClose={onClose}
     >
-      {pages.length === 0 ? (
+      {renderPages.length === 0 ? (
         <div
           className="exam-print-page"
           style={{
@@ -51,7 +79,7 @@ export default function SeatNumbersPrint({
           دانش‌آموزی برای چاپ شماره صندلی یافت نشد.
         </div>
       ) : (
-        pages.map((pageStudents, pageIndex) => (
+        renderPages.map((page, pageIndex) => (
           <div
             key={pageIndex}
             className="exam-print-page"
@@ -74,12 +102,12 @@ export default function SeatNumbersPrint({
                 minHeight: 0,
                 display: "grid",
                 gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                gridTemplateRows: "repeat(6, minmax(0, 1fr))",
+                gridTemplateRows: "repeat(10, minmax(0, 1fr))",
+                gridAutoFlow: page.columnFlow ? "column" : "row",
                 gap: "3.5mm",
               }}
             >
-              {Array.from({ length: SEATS_PER_PAGE }, (_, cellIndex) => {
-                const student = pageStudents[cellIndex];
+              {page.slots.map((student, cellIndex) => {
                 if (!student) {
                   return <div key={cellIndex} />;
                 }
@@ -93,40 +121,77 @@ export default function SeatNumbersPrint({
                       padding: "2mm 2.5mm",
                       boxSizing: "border-box",
                       display: "flex",
-                      flexDirection: "column",
+                      flexDirection: "row",
                       alignItems: "center",
                       justifyContent: "space-between",
                       textAlign: "center",
                       overflow: "hidden",
+                      gap: 5,
                       minHeight: 0,
                     }}
                   >
                     <div
                       style={{
+                        flex: 2,
+                        display: "flex",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 15,
+                        lineHeight: 1,
+                        height: "100%",
                         width: "100%",
-                        borderBottom: "1px dashed #9a9a9a",
-                        paddingBottom: "1mm",
                       }}
                     >
                       <div
                         style={{
-                          fontSize: "14pt",
-                          fontWeight: 800,
-                          lineHeight: 1.3,
-                          wordBreak: "break-word",
-                          paddingBottom: "2mm",
+                          display: "flex",
+                          flexDirection: "column",
+                          width: "100%",
+                          height: "100%",
+                          paddingBottom: "1mm",
+                          alignItems: "center",
+                          //   alignContent: "space-between",
+                          justifyContent: "space-between",
+                          //  justifyItems: "stretch",
                         }}
                       >
-                        {student.lastName}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: "10pt",
-                          lineHeight: 1.3,
-                          wordBreak: "break-word",
-                        }}
-                      >
-                        {student.firstName}
+                        <div
+                          style={{
+                            fontSize: "14pt",
+                            fontWeight: 800,
+                            fontFamily:
+                              "'B Titr', Btitr, 'Btitr', 'B-Titr', 'Iransans', sans-serif",
+                            lineHeight: 1.3,
+                            wordBreak: "break-word",
+                            paddingBottom: "2mm",
+                          }}
+                        >
+                          {student.lastName} {student.firstName}
+                        </div>
+
+                        <div
+                          style={{
+                            width: "100%",
+                            borderTop: "1px dashed #d4d4d8",
+                            paddingTop: "1mm",
+                            fontSize: "7pt",
+                            color: "#333",
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          {/* <div>شماره کلاس</div> */}
+                          <div
+                            style={{
+                              fontSize: "9.5pt",
+                              fontWeight: 700,
+                              color: "#111",
+                              wordBreak: "break-word",
+                            }}
+                          >
+                            {student.klassTitle}
+                          </div>
+                        </div>
                       </div>
                     </div>
 
@@ -134,11 +199,13 @@ export default function SeatNumbersPrint({
                       style={{
                         flex: 1,
                         display: "flex",
-                        flexDirection: "row",
+                        flexDirection: "column",
                         alignItems: "center",
                         justifyContent: "center",
                         gap: 15,
                         lineHeight: 1,
+                        padding: "4mm",
+                        border: "1px dashed #d4d4d8",
                       }}
                     >
                       <div
@@ -153,35 +220,12 @@ export default function SeatNumbersPrint({
                       </div>
                       <div
                         style={{
-                          fontSize: "28pt",
+                          fontSize: "35pt",
                           fontWeight: 800,
                           lineHeight: 1,
                         }}
                       >
                         {toFaDigits(student.seatNumber)}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        width: "100%",
-                        borderTop: "1px solid #d4d4d8",
-                        paddingTop: "1mm",
-                        fontSize: "7pt",
-                        color: "#333",
-                        lineHeight: 1.3,
-                      }}
-                    >
-                      <div>شماره کلاس</div>
-                      <div
-                        style={{
-                          fontSize: "9.5pt",
-                          fontWeight: 700,
-                          color: "#111",
-                          wordBreak: "break-word",
-                        }}
-                      >
-                        {student.klassTitle}
                       </div>
                     </div>
                   </div>
@@ -197,7 +241,7 @@ export default function SeatNumbersPrint({
               }}
             >
               {payeTitle ? `پایه: ${payeTitle} • ` : ""}
-              صفحه {toFaDigits(pageIndex + 1)} از {toFaDigits(pages.length)}
+              صفحه {toFaDigits(pageIndex + 1)} از {toFaDigits(renderPages.length)}
             </div>
           </div>
         ))

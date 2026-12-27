@@ -28,6 +28,19 @@ export type ExamRoomGroup = {
   students: ExamRoomStudent[];
 };
 
+export type FirstCycleGradeKey = "7" | "8" | "9";
+
+export type ExamSeatingGradeGroup = {
+  payeId: number;
+  payeTitle: string;
+  gradeKey: FirstCycleGradeKey;
+  students: ExamSeatingStudent[];
+};
+
+export type AllGradesSeatPage = {
+  columns: (ExamSeatingStudent | undefined)[][];
+};
+
 const faCollator = new Intl.Collator("fa", {
   sensitivity: "base",
   numeric: true,
@@ -124,4 +137,56 @@ export function groupExamStudentsByRoom(
   }
 
   return { groups, unassigned };
+}
+
+export function buildAllGradesSeatPages(
+  gradeGroups: ExamSeatingGradeGroup[],
+  rowsPerColumn = 10,
+  columnsPerPage = 3,
+): AllGradesSeatPage[] {
+  const orderedGroups = [...gradeGroups]
+    .filter((group) => group.students.length > 0)
+    .sort((a, b) => Number(a.gradeKey) - Number(b.gradeKey))
+    .map((group) => ({ students: [...group.students] }));
+
+  const pages: AllGradesSeatPage[] = [];
+
+  while (orderedGroups.some((group) => group.students.length > 0)) {
+    const activeGroups = orderedGroups.filter(
+      (group) => group.students.length > 0,
+    );
+    const columns: (ExamSeatingStudent | undefined)[][] = Array.from(
+      { length: columnsPerPage },
+      () => [],
+    );
+
+    if (activeGroups.length >= columnsPerPage) {
+      activeGroups
+        .slice(0, columnsPerPage)
+        .forEach((group, columnIndex) => {
+          columns[columnIndex] = group.students.splice(0, rowsPerColumn);
+        });
+    } else if (activeGroups.length === 2) {
+      activeGroups.forEach((group, columnIndex) => {
+        columns[columnIndex] = group.students.splice(0, rowsPerColumn);
+      });
+    } else if (activeGroups.length === 1) {
+      for (let columnIndex = 0; columnIndex < columnsPerPage; columnIndex++) {
+        columns[columnIndex] = activeGroups[0].students.splice(
+          0,
+          rowsPerColumn,
+        );
+      }
+    }
+
+    for (let columnIndex = 0; columnIndex < columnsPerPage; columnIndex++) {
+      while (columns[columnIndex].length < rowsPerColumn) {
+        columns[columnIndex].push(undefined);
+      }
+    }
+
+    pages.push({ columns });
+  }
+
+  return pages;
 }

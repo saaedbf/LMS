@@ -17,12 +17,14 @@ import {
   createExamRoom,
   deleteExamRoom,
   getExamSeatingStudents,
+  getExamSeatingStudentsForAllGrades,
   updateExamRoom,
 } from "@/actions/examSeatingActions";
 import {
   groupExamStudentsByRoom,
   type ExamRoomRange,
   type ExamSeatOrderMode,
+  type ExamSeatingGradeGroup,
   type ExamSeatingStudent,
 } from "@/lib/examSeating";
 import TitlePage from "@/components/widgets/TitlePage";
@@ -46,6 +48,8 @@ const ORDER_OPTIONS: { value: ExamSeatOrderMode; label: string }[] = [
   },
 ];
 
+const ALL_PAYES_ID = -1;
+
 function toFaDigits(value: number | string) {
   return String(value).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 }
@@ -57,16 +61,25 @@ export default function ExamSeatingComp({
   setup: ExamSeatingSetup;
   initialRooms: ExamRoomRange[];
 }) {
-  const payeOptions = useMemo(
-    () => setup.payes.map((paye) => ({ id: paye.id, title: paye.title })),
-    [setup.payes],
-  );
+  const payeOptions = useMemo(() => {
+    const options = setup.payes.map((paye) => ({
+      id: paye.id,
+      title: paye.title,
+    }));
+    if (setup.firstCyclePayes?.length === 3) {
+      return [{ id: ALL_PAYES_ID, title: "هر سه پایه" }, ...options];
+    }
+    return options;
+  }, [setup.payes, setup.firstCyclePayes]);
 
   const [payeId, setPayeId] = useState<number>(setup.payes[0]?.id ?? 0);
   const [includeBothShifts, setIncludeBothShifts] = useState(false);
   const [orderMode, setOrderMode] =
     useState<ExamSeatOrderMode>("CLASS_SURNAME");
   const [students, setStudents] = useState<ExamSeatingStudent[]>([]);
+  const [allGradeGroups, setAllGradeGroups] = useState<
+    ExamSeatingGradeGroup[] | null
+  >(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [printView, setPrintView] = useState<"seats" | "sign" | null>(null);
@@ -83,6 +96,7 @@ export default function ExamSeatingComp({
   useEffect(() => {
     if (!payeId) {
       setStudents([]);
+      setAllGradeGroups(null);
       setError(null);
       setLoading(false);
       return;
@@ -91,6 +105,32 @@ export default function ExamSeatingComp({
     const requestId = ++requestRef.current;
     setLoading(true);
     setError(null);
+
+    if (payeId === ALL_PAYES_ID) {
+      getExamSeatingStudentsForAllGrades({
+        includeBothShifts,
+        orderMode,
+      })
+        .then((res) => {
+          if (requestId !== requestRef.current) return;
+          if (res.status === "error") {
+            setAllGradeGroups([]);
+            setError(res.error);
+            return;
+          }
+          setAllGradeGroups(res.data.grades);
+        })
+        .catch((err) => {
+          if (requestId !== requestRef.current) return;
+          console.error("getExamSeatingStudentsForAllGrades error:", err);
+          setAllGradeGroups([]);
+          setError("خطا در دریافت فهرست دانش‌آموزان سه پایه");
+        })
+        .finally(() => {
+          if (requestId === requestRef.current) setLoading(false);
+        });
+      return;
+    }
 
     getExamSeatingStudents({
       payeId,
@@ -117,29 +157,59 @@ export default function ExamSeatingComp({
       });
   }, [payeId, includeBothShifts, orderMode]);
 
-  const selectedPayeTitle =
-    setup.payes.find((paye) => paye.id === payeId)?.title ?? "";
-  const classCount = useMemo(
-    () => new Set(students.map((student) => student.klassId)).size,
-    [students],
-  );
-  const canPrint = students.length > 0 && !loading;
-
-  const roomGrouping = useMemo(
-    () => groupExamStudentsByRoom(students, rooms),
-    [students, rooms],
-  );
-  const roomStudentCounts = useMemo(
+  const isAllGradesMode = payeId === ALL_PAYES_ID;
+  const displayStudents = useMemo(
     () =>
-      new Map(
-        roomGrouping.groups.map((group) => [
-          group.room.id,
-          group.students.length,
-        ]),
-      ),
-    [roomGrouping],
+      isAllGradesMode
+        ? (allGradeGroups ?? []).flatMap((group) => group.students)
+        : students,
+    [isAllGradesMode, allGradeGroups, students],
   );
-  const unassignedCount = roomGrouping.unassigned.length;
+  const selectedPayeTitle = isAllGradesMode
+    ? "هر سه پایه"
+    : setup.payes.find((paye) => paye.id === payeId)?.title ?? "";
+  const classCount = useMemo(
+    () => new Set(displayStudents.map((student) => student.klassId)).size,
+    [displayStudents],
+  );
+  const canPrint = displayStudents.length > 0 && !loading;
+
+  const previewRows = useMemo<
+    (ExamSeatingStudent & { gradeTitle?: string })[]
+  >(() => {
+    if (isAllGradesMode) {
+      return (allGradeGroups ?? []).flatMap((group) =>
+        group.students.map((student) => ({
+          ...student,
+          gradeTitle: group.payeTitle,
+        })),
+      );
+    }
+    return students;
+  }, [isAllGradesMode, allGradeGroups, students]);
+
+  const roomGroupingSummary = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unassigned = 0;
+    const studentSets = isAllGradesMode
+      ? (allGradeGroups ?? []).map((group) => group.students)
+      : [students];
+
+    for (const groupStudents of studentSets) {
+      const grouping = groupExamStudentsByRoom(groupStudents, rooms);
+      for (const group of grouping.groups) {
+        counts.set(
+          group.room.id,
+          (counts.get(group.room.id) ?? 0) + group.students.length,
+        );
+      }
+      unassigned += grouping.unassigned.length;
+    }
+
+    return { counts, unassigned };
+  }, [isAllGradesMode, allGradeGroups, students, rooms]);
+  const roomStudentCounts = roomGroupingSummary.counts;
+  const unassignedCount = roomGroupingSummary.unassigned;
 
   const resetRoomForm = () => {
     setRoomName("");
@@ -502,7 +572,7 @@ export default function ExamSeatingComp({
           </div>
         )}
 
-        {students.length > 0 && rooms.length > 0 && (
+        {displayStudents.length > 0 && rooms.length > 0 && (
           <div
             className={`mt-3 rounded-lg p-3 text-xs leading-5 ${
               unassignedCount > 0
@@ -517,8 +587,8 @@ export default function ExamSeatingComp({
               </>
             ) : (
               <>
-                همه {toFaDigits(students.length)} دانش‌آموز در اتاق‌های تعریف‌شده
-                قرار گرفته‌اند.
+                همه {toFaDigits(displayStudents.length)} دانش‌آموز در اتاق‌های
+                تعریف‌شده قرار گرفته‌اند.
               </>
             )}
           </div>
@@ -534,7 +604,7 @@ export default function ExamSeatingComp({
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
             <span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-700">
-              {toFaDigits(students.length)} دانش‌آموز
+              {toFaDigits(displayStudents.length)} دانش‌آموز
             </span>
             <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700">
               {toFaDigits(classCount)} کلاس
@@ -555,12 +625,12 @@ export default function ExamSeatingComp({
           <div className="rounded-lg bg-zinc-50 p-6 text-center text-sm text-zinc-500">
             ابتدا پایه را انتخاب کنید.
           </div>
-        ) : loading && students.length === 0 ? (
+        ) : loading && displayStudents.length === 0 ? (
           <div className="flex items-center justify-center gap-2 rounded-lg bg-zinc-50 p-8 text-sm text-zinc-500">
             <Loader2 size={18} className="animate-spin" />
             در حال دریافت فهرست دانش‌آموزان...
           </div>
-        ) : students.length === 0 ? (
+        ) : displayStudents.length === 0 ? (
           <div className="rounded-lg bg-zinc-50 p-6 text-center text-sm text-zinc-500">
             دانش‌آموزی برای این پایه ثبت‌نام نشده است.
           </div>
@@ -569,6 +639,11 @@ export default function ExamSeatingComp({
             <table className="w-full min-w-[520px] text-right text-sm">
               <thead className="sticky top-0 z-10 bg-zinc-100 text-xs text-zinc-600">
                 <tr>
+                  {isAllGradesMode && (
+                    <th className="border-b border-zinc-200 px-3 py-2 font-semibold">
+                      پایه
+                    </th>
+                  )}
                   <th className="border-b border-zinc-200 px-3 py-2 font-semibold">
                     شماره صندلی
                   </th>
@@ -584,11 +659,16 @@ export default function ExamSeatingComp({
                 </tr>
               </thead>
               <tbody className={loading ? "opacity-50" : ""}>
-                {students.map((student) => (
+                {previewRows.map((student) => (
                   <tr
-                    key={student.enrollmentId}
+                    key={`${student.gradeTitle ?? ""}-${student.enrollmentId}`}
                     className="odd:bg-white even:bg-zinc-50/60"
                   >
+                    {isAllGradesMode && (
+                      <td className="border-b border-zinc-100 px-3 py-2 text-zinc-600">
+                        {student.gradeTitle}
+                      </td>
+                    )}
                     <td className="border-b border-zinc-100 px-3 py-2 font-bold text-indigo-700">
                       {toFaDigits(student.seatNumber)}
                     </td>
@@ -632,16 +712,18 @@ export default function ExamSeatingComp({
 
       {printView === "seats" && (
         <SeatNumbersPrint
-          students={students}
+          students={displayStudents}
           payeTitle={selectedPayeTitle}
+          allGrades={isAllGradesMode ? allGradeGroups ?? [] : undefined}
           onClose={() => setPrintView(null)}
         />
       )}
 
       {printView === "sign" && (
         <AttendanceSignListPrint
-          students={students}
+          students={displayStudents}
           rooms={rooms}
+          gradeGroups={isAllGradesMode ? allGradeGroups ?? [] : undefined}
           schoolTitle={setup.schoolTitle}
           academicYearTitle={setup.academicYearTitle}
           payeTitle={selectedPayeTitle}
