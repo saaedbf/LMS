@@ -5,6 +5,7 @@ import {
   Loader2,
   Printer,
   FileText,
+  List,
   Users,
   ChevronDown,
   Plus,
@@ -32,6 +33,7 @@ import BackButton from "@/components/widgets/Elements/BackButton";
 import SearchableSelect from "@/components/widgets/Elements/SearchableSelect";
 import SeatNumbersPrint from "@/components/exam/SeatNumbersPrint";
 import AttendanceSignListPrint from "@/components/exam/AttendanceSignListPrint";
+import ClassSeatNumbersPrint from "@/components/exam/ClassSeatNumbersPrint";
 
 const ORDER_OPTIONS: { value: ExamSeatOrderMode; label: string }[] = [
   {
@@ -82,7 +84,9 @@ export default function ExamSeatingComp({
   >(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [printView, setPrintView] = useState<"seats" | "sign" | null>(null);
+  const [printView, setPrintView] = useState<
+    "seats" | "sign" | "classSeats" | null
+  >(null);
   const requestRef = useRef(0);
 
   const [rooms, setRooms] = useState<ExamRoomRange[]>(initialRooms);
@@ -701,6 +705,15 @@ export default function ExamSeatingComp({
         </button>
         <button
           type="button"
+          onClick={() => setPrintView("classSeats")}
+          disabled={!canPrint}
+          className="inline-flex items-center gap-2 rounded-lg border border-indigo-600 bg-white px-4 py-2.5 text-sm font-medium text-indigo-700 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <List size={17} />
+          لیست شماره صندلی به تفکیک کلاس
+        </button>
+        <button
+          type="button"
           onClick={() => setPrintView("seats")}
           disabled={!canPrint}
           className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -724,6 +737,17 @@ export default function ExamSeatingComp({
           students={displayStudents}
           rooms={rooms}
           gradeGroups={isAllGradesMode ? allGradeGroups ?? [] : undefined}
+          schoolTitle={setup.schoolTitle}
+          academicYearTitle={setup.academicYearTitle}
+          payeTitle={selectedPayeTitle}
+          onClose={() => setPrintView(null)}
+        />
+      )}
+
+      {printView === "classSeats" && (
+        <ClassSeatNumbersPrint
+          students={displayStudents}
+          rooms={rooms}
           schoolTitle={setup.schoolTitle}
           academicYearTitle={setup.academicYearTitle}
           payeTitle={selectedPayeTitle}

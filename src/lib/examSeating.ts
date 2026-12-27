@@ -37,6 +37,17 @@ export type ExamSeatingGradeGroup = {
   students: ExamSeatingStudent[];
 };
 
+export type ExamClassSeatListStudent = ExamSeatingStudent & {
+  rowNumber: number;
+  roomName: string;
+};
+
+export type ExamClassSeatListGroup = {
+  klassId: string;
+  klassTitle: string;
+  students: ExamClassSeatListStudent[];
+};
+
 export type AllGradesSeatPage = {
   columns: (ExamSeatingStudent | undefined)[][];
 };
@@ -137,6 +148,57 @@ export function groupExamStudentsByRoom(
   }
 
   return { groups, unassigned };
+}
+
+export function buildExamClassSeatLists(
+  students: ExamSeatingStudent[],
+  rooms: ExamRoomRange[],
+): ExamClassSeatListGroup[] {
+  const sortedRooms = [...rooms].sort(
+    (a, b) =>
+      a.seatStart - b.seatStart ||
+      a.seatEnd - b.seatEnd ||
+      faCollator.compare(a.name, b.name),
+  );
+  const groupMap = new Map<string, ExamClassSeatListGroup>();
+
+  for (const student of students) {
+    const group = groupMap.get(student.klassId) ?? {
+      klassId: student.klassId,
+      klassTitle: student.klassTitle,
+      students: [],
+    };
+    const room = sortedRooms.find(
+      (item) =>
+        student.seatNumber >= item.seatStart &&
+        student.seatNumber <= item.seatEnd,
+    );
+
+    group.students.push({
+      ...student,
+      rowNumber: 0,
+      roomName: room?.name ?? "بدون اتاق",
+    });
+    groupMap.set(student.klassId, group);
+  }
+
+  return Array.from(groupMap.values())
+    .map((group) => ({
+      ...group,
+      students: [...group.students]
+        .sort(compareExamStudentsBySurname)
+        .map((student, index) => ({
+          ...student,
+          rowNumber: index + 1,
+        })),
+    }))
+    .sort(
+      (a, b) =>
+        faCollator.compare(
+          normalizeText(a.klassTitle),
+          normalizeText(b.klassTitle),
+        ) || a.klassId.localeCompare(b.klassId),
+    );
 }
 
 export function buildAllGradesSeatPages(
