@@ -11,20 +11,24 @@ import {
 
 const STUDENTS_PER_COLUMN = 20;
 const STUDENTS_PER_PAGE = STUDENTS_PER_COLUMN * 2;
+const BTITR_FONT_FAMILY =
+  "'B Titr', Btitr, 'Btitr', 'B-Titr', 'Iransans', sans-serif";
 
 const cellStyle: React.CSSProperties = {
-  border: "0.6pt solid #333",
-  padding: "0.5mm 0.6mm",
+  border: "0.7pt solid #222",
+  padding: "0.9mm 0.8mm",
   verticalAlign: "middle",
   overflow: "hidden",
   wordBreak: "break-word",
+  lineHeight: 1.3,
 };
 
 const headCellStyle: React.CSSProperties = {
   ...cellStyle,
   fontWeight: 800,
-  background: "#f1f5f9",
+  background: "#eef2f7",
   textAlign: "center",
+  lineHeight: 1.25,
 };
 
 function toFaDigits(value: number | string) {
@@ -41,57 +45,105 @@ function chunk<T>(items: T[], size: number) {
 
 function SignatureTable({
   students,
+  compact = false,
 }: {
-  students: (ExamRoomStudent | undefined)[];
+  students: ExamRoomStudent[];
+  compact?: boolean;
 }) {
   return (
     <table
       style={{
         width: "100%",
-        height: "100%",
         borderCollapse: "collapse",
         tableLayout: "fixed",
-        fontSize: "7pt",
+        fontSize: compact ? "9.2pt" : "10.5pt",
+        fontFamily: BTITR_FONT_FAMILY,
       }}
     >
       <colgroup>
         <col style={{ width: "8%" }} />
-        <col style={{ width: "21%" }} />
-        <col style={{ width: "15%" }} />
-        <col style={{ width: "12%" }} />
-        <col style={{ width: "12%" }} />
-        <col style={{ width: "32%" }} />
+        <col style={{ width: "24%" }} />
+        <col style={{ width: "17%" }} />
+        <col style={{ width: "11%" }} />
+        <col style={{ width: "11%" }} />
+        <col style={{ width: "29%" }} />
       </colgroup>
       <thead>
         <tr>
-          <th style={headCellStyle}>ردیف</th>
-          <th style={headCellStyle}>نام خانوادگی</th>
-          <th style={headCellStyle}>نام</th>
-          <th style={headCellStyle}>شماره کلاس</th>
-          <th style={headCellStyle}>شماره صندلی</th>
-          <th style={headCellStyle}>امضا</th>
+          <th style={{ ...headCellStyle, fontSize: compact ? "8.6pt" : "9.8pt" }}>
+            ردیف
+          </th>
+          <th style={{ ...headCellStyle, fontSize: compact ? "8.6pt" : "9.8pt" }}>
+            نام خانوادگی
+          </th>
+          <th style={{ ...headCellStyle, fontSize: compact ? "8.6pt" : "9.8pt" }}>
+            نام
+          </th>
+          <th style={{ ...headCellStyle, fontSize: compact ? "8.6pt" : "9.8pt" }}>
+            شماره کلاس
+          </th>
+          <th style={{ ...headCellStyle, fontSize: compact ? "8.6pt" : "9.8pt" }}>
+            شماره صندلی
+          </th>
+          <th style={{ ...headCellStyle, fontSize: compact ? "8.6pt" : "9.8pt" }}>
+            امضا
+          </th>
         </tr>
       </thead>
       <tbody>
-        {Array.from({ length: STUDENTS_PER_COLUMN }, (_, rowIndex) => {
-          const student = students[rowIndex];
-          return (
-            <tr key={rowIndex}>
-              <td style={{ ...cellStyle, textAlign: "center" }}>
-                {student ? toFaDigits(student.rowNumber) : ""}
-              </td>
-              <td style={cellStyle}>{student?.lastName ?? ""}</td>
-              <td style={cellStyle}>{student?.firstName ?? ""}</td>
-              <td style={{ ...cellStyle, textAlign: "center" }}>
-                {student?.klassTitle ?? ""}
-              </td>
-              <td style={{ ...cellStyle, textAlign: "center" }}>
-                {student ? toFaDigits(student.seatNumber) : ""}
-              </td>
-              <td style={cellStyle} />
-            </tr>
-          );
-        })}
+        {students.map((student) => (
+          <tr key={student.enrollmentId}>
+            <td
+              style={{
+                ...cellStyle,
+                padding: compact ? "0.55mm 0.6mm" : "0.9mm 0.8mm",
+                textAlign: "center",
+              }}
+            >
+              {toFaDigits(student.rowNumber)}
+            </td>
+            <td
+              style={{
+                ...cellStyle,
+                padding: compact ? "0.55mm 0.6mm" : "0.9mm 0.8mm",
+              }}
+            >
+              {student.lastName}
+            </td>
+            <td
+              style={{
+                ...cellStyle,
+                padding: compact ? "0.55mm 0.6mm" : "0.9mm 0.8mm",
+              }}
+            >
+              {student.firstName}
+            </td>
+            <td
+              style={{
+                ...cellStyle,
+                padding: compact ? "0.55mm 0.6mm" : "0.9mm 0.8mm",
+                textAlign: "center",
+              }}
+            >
+              {student.klassTitle}
+            </td>
+            <td
+              style={{
+                ...cellStyle,
+                padding: compact ? "0.55mm 0.6mm" : "0.9mm 0.8mm",
+                textAlign: "center",
+              }}
+            >
+              {toFaDigits(student.seatNumber)}
+            </td>
+            <td
+              style={{
+                ...cellStyle,
+                padding: compact ? "0.55mm 0.6mm" : "0.9mm 0.8mm",
+              }}
+            />
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -160,7 +212,7 @@ export default function AttendanceSignListPrint({
   return (
     <ExamPrintOverlay
       title="لیست حضور و غیاب و امضا"
-      hint={`${toFaDigits(totalStudents)} دانش‌آموز • ${toFaDigits(pages.length)} صفحه • هر برگه A4 شامل ۲ ستون ۲۰ نفره (۴۰ دانش‌آموز)`}
+      hint={`${toFaDigits(totalStudents)} دانش‌آموز • ${toFaDigits(pages.length)} صفحه • هر اتاق در برگه جداگانه (حداکثر ۲ ستون ۲۰ نفره)`}
       onClose={onClose}
     >
       {pages.length === 0 ? (
@@ -173,7 +225,8 @@ export default function AttendanceSignListPrint({
             background: "#fff",
             direction: "rtl",
             textAlign: "center",
-            fontSize: "12pt",
+            fontSize: "13pt",
+            fontFamily: BTITR_FONT_FAMILY,
             color: "#555",
           }}
         >
@@ -182,14 +235,14 @@ export default function AttendanceSignListPrint({
       ) : (
         pages.map((page, pageIndex) => {
           const pageStudents = page.students;
-          const rightColumn = Array.from(
-            { length: STUDENTS_PER_COLUMN },
-            (_, i) => pageStudents[i],
-          );
-          const leftColumn = Array.from(
-            { length: STUDENTS_PER_COLUMN },
-            (_, i) => pageStudents[i + STUDENTS_PER_COLUMN],
-          );
+          const hasSecondColumn = pageStudents.length > STUDENTS_PER_COLUMN;
+          const columnSize = hasSecondColumn
+            ? Math.ceil(pageStudents.length / 2)
+            : pageStudents.length;
+          const rightColumn = pageStudents.slice(0, columnSize);
+          const leftColumn = hasSecondColumn
+            ? pageStudents.slice(columnSize)
+            : [];
 
           return (
             <div
@@ -198,26 +251,26 @@ export default function AttendanceSignListPrint({
               style={{
                 width: "210mm",
                 height: "297mm",
-                padding: "7mm 8mm",
+                padding: "8mm",
                 boxSizing: "border-box",
                 background: "#fff",
                 color: "#111",
                 direction: "rtl",
+                fontFamily: BTITR_FONT_FAMILY,
                 display: "flex",
                 flexDirection: "column",
                 pageBreakAfter: "always",
               }}
             >
-              <div style={{ textAlign: "center", marginBottom: "1.5mm" }}>
+              <div style={{ textAlign: "center", marginBottom: "2mm" }}>
                 <div
                   style={{
-                    fontSize: "12pt",
+                    fontSize: "15pt",
                     fontWeight: 800,
-                    lineHeight: 1.45,
+                    lineHeight: 1.5,
                   }}
                 >
-                  لیست حضور و غیاب امتحانات ---------------- سال تحصیلی{" "}
-                  {academicYearTitle}
+                  لیست حضور و غیاب امتحانات - سال تحصیلی {academicYearTitle}
                 </div>
                 <div
                   style={{
@@ -226,13 +279,13 @@ export default function AttendanceSignListPrint({
                     justifyContent: "space-between",
                     alignItems: "center",
                     gap: "3mm",
-                    fontSize: "9pt",
+                    fontSize: "11pt",
                   }}
                 >
                   <span>
                     مدرسه: <strong>{schoolTitle || "مدرسه"}</strong>
                   </span>
-                  <span style={{ fontSize: "10pt" }}>
+                  <span style={{ fontSize: "12pt" }}>
                     اتاق: <strong>{page.room.name}</strong>
                   </span>
                   <span>پایه: {page.gradeTitle}</span>
@@ -244,7 +297,7 @@ export default function AttendanceSignListPrint({
                   display: "flex",
                   justifyContent: "space-between",
                   gap: "8mm",
-                  fontSize: "8.5pt",
+                  fontSize: "10pt",
                   marginBottom: "2mm",
                 }}
               >
@@ -256,19 +309,24 @@ export default function AttendanceSignListPrint({
                 style={{
                   flex: 1,
                   minHeight: 0,
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "3mm",
+                  display: hasSecondColumn ? "grid" : "block",
+                  gridTemplateColumns: hasSecondColumn ? "1fr 1fr" : undefined,
+                  gap: "4mm",
                 }}
               >
-                <SignatureTable students={rightColumn} />
-                <SignatureTable students={leftColumn} />
+                <SignatureTable
+                  students={rightColumn}
+                  compact={hasSecondColumn}
+                />
+                {hasSecondColumn && (
+                  <SignatureTable students={leftColumn} compact />
+                )}
               </div>
 
               <div
                 style={{
                   marginTop: "1.5mm",
-                  fontSize: "7pt",
+                  fontSize: "8pt",
                   color: "#555",
                   textAlign: "center",
                 }}
