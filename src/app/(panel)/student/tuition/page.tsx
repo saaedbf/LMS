@@ -3,7 +3,11 @@ import { getCurrentContext } from "@/actions/authActions";
 import { prisma } from "@/lib/prisma";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 import { Wallet, TrendingDown, TrendingUp, CheckCircle } from "lucide-react";
-import { DEBT_TYPE_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/financialLabels";
+import {
+  DEBT_TYPE_LABELS,
+  PAYMENT_METHOD_LABELS,
+  getPaymentPurposeLabel,
+} from "@/lib/financialLabels";
 
 export default async function StudentTuitionPage() {
   const { user, context } = await getCurrentContext();
@@ -222,9 +226,19 @@ export default async function StudentTuitionPage() {
                         )}
                       </td>
                       <td className="p-3 text-zinc-600">
-                        {isDebt
-                          ? DEBT_TYPE_LABELS[t.debtType || ""] || "-"
-                          : PAYMENT_METHOD_LABELS[t.paymentMethod || ""] || "-"}
+                        {isDebt ? (
+                          DEBT_TYPE_LABELS[t.debtType || ""] || "-"
+                        ) : (
+                          <div className="flex flex-col text-[11px]">
+                            <span>
+                              {PAYMENT_METHOD_LABELS[t.paymentMethod || ""] ||
+                                "-"}
+                            </span>
+                            <span className="text-zinc-400">
+                              بابت: {getPaymentPurposeLabel(t.paymentPurpose)}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td
                         className={`p-3 font-bold ${

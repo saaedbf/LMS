@@ -787,6 +787,7 @@ enum DebtType {
   BOOK_INSURANCE // کتاب و بیمه
   TRIP // اردو و بازدید
   SCHOOL_SERVICE // سرویس مدرسه
+  EXAM // آزمون
   OTHER // سایر
 }
 
@@ -799,6 +800,16 @@ enum PaymentMethod {
   TRANSFER // انتقال به حساب
   CASH // نقدی
   CHECK // چک
+  OTHER // سایر
+}
+
+// ==========================================
+// بابت پرداخت
+// ==========================================
+enum PaymentPurpose {
+  EXTRA_PROGRAM // فوق برنامه
+  PARTICIPATION // مشارکت
+  EXAM // آزمون
   OTHER // سایر
 }
 
@@ -832,6 +843,9 @@ model FinancialTransaction {
 
   // ⬅️ فقط برای پرداخت
   paymentMethod PaymentMethod?
+
+  // ⬅️ بابت پرداخت (برای رکوردهای قدیمی null است و «سایر» نمایش داده می‌شود)
+  paymentPurpose PaymentPurpose?
 
   lastEditedByUsername String?
 

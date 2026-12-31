@@ -6,6 +6,11 @@ export type Props = {
     searchField?: string;
     searchValue?: string;
     selectSearch?: string;
+    type?: string;
+    fromDate?: string;
+    toDate?: string;
+    category?: string;
+    purpose?: string;
   };
 };
 export type ListProps<T> = {

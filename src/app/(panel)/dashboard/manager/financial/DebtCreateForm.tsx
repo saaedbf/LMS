@@ -340,41 +340,51 @@ export function DebtCreateForm({ payes, klasses, onCreated, setOpen }: Props) {
 
           <div
             onClick={() => setIsDropdownOpen(true)}
-            className="flex min-h-[42px] cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-zinc-300 bg-white p-1.5"
+            className="cursor-text overflow-hidden rounded-lg border border-zinc-300 bg-white"
           >
-            {selectedStudentsList.map((st: any) => (
-              <span
-                key={st.enrollmentId}
-                className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700"
-              >
-                <span>{st.fullName}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeStudent(st.enrollmentId);
-                  }}
-                  className="mr-0.5 rounded p-0.5 hover:bg-rose-200"
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
-            <input
-              type="text"
-              placeholder={
-                selectedStudentsList.length === 0
-                  ? "نام یا کلاس را جستجو کنید..."
-                  : "جستجوی بیشتر..."
-              }
-              value={searchQuery}
-              onFocus={() => setIsDropdownOpen(true)}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setIsDropdownOpen(true);
-              }}
-              className="min-w-[140px] flex-1 bg-transparent px-2 text-sm focus:outline-none"
-            />
+            <div className="flex h-24 flex-wrap content-start items-start gap-1.5 overflow-y-auto p-1.5">
+              {selectedStudentsList.length === 0 ? (
+                <span className="px-1 py-1.5 text-xs text-zinc-400">
+                  دانش‌آموزی انتخاب نشده است.
+                </span>
+              ) : (
+                selectedStudentsList.map((st: any) => (
+                  <span
+                    key={st.enrollmentId}
+                    className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700"
+                  >
+                    <span>{st.fullName}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeStudent(st.enrollmentId);
+                      }}
+                      className="mr-0.5 rounded p-0.5 hover:bg-rose-200"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+            <div className="border-t border-zinc-200 p-1.5">
+              <input
+                type="text"
+                placeholder={
+                  selectedStudentsList.length === 0
+                    ? "نام یا کلاس را جستجو کنید..."
+                    : "جستجوی بیشتر..."
+                }
+                value={searchQuery}
+                onFocus={() => setIsDropdownOpen(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsDropdownOpen(true);
+                }}
+                className="w-full bg-transparent px-2 py-1 text-sm focus:outline-none"
+              />
+            </div>
           </div>
 
           {isDropdownOpen && (

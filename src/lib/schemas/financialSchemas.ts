@@ -10,6 +10,7 @@ const debtTypeEnum = z.enum([
   "BOOK_INSURANCE",
   "TRIP",
   "SCHOOL_SERVICE",
+  "EXAM",
   "OTHER",
 ]);
 
@@ -19,6 +20,13 @@ const paymentMethodEnum = z.enum([
   "TRANSFER",
   "CASH",
   "CHECK",
+  "OTHER",
+]);
+
+const paymentPurposeEnum = z.enum([
+  "EXTRA_PROGRAM",
+  "PARTICIPATION",
+  "EXAM",
   "OTHER",
 ]);
 
@@ -44,6 +52,7 @@ export const createPaymentSchema = z.object({
     .array(z.string().min(1))
     .min(1, "حداقل یک دانش‌آموز انتخاب کنید"),
   paymentMethod: paymentMethodEnum,
+  paymentPurpose: paymentPurposeEnum.default("OTHER"),
   date: z.string().min(1, "تاریخ الزامی است"),
   description: z.string().trim().optional(),
   amount: z.coerce
@@ -59,6 +68,7 @@ export const updateFinancialTransactionSchema = z.object({
   id: z.string().min(1),
   debtType: debtTypeEnum.optional(),
   paymentMethod: paymentMethodEnum.optional(),
+  paymentPurpose: paymentPurposeEnum.optional(),
   date: z.string().min(1, "تاریخ الزامی است"),
   description: z.string().trim().optional(),
   amount: z.coerce
@@ -78,4 +88,16 @@ export const deleteFinancialTransactionSchema = z.object({
 
 export type DeleteFinancialTransactionSchema = z.infer<
   typeof deleteFinancialTransactionSchema
+>;
+
+// ⬅️ حذف گروهی (موارد انتخاب‌شده در صفحه جاری)
+export const deleteFinancialTransactionsSchema = z.object({
+  ids: z
+    .array(z.string().min(1))
+    .min(1, "حداقل یک تراکنش انتخاب کنید")
+    .max(200, "تعداد تراکنش‌های انتخاب‌شده بیش از حد مجاز است"),
+});
+
+export type DeleteFinancialTransactionsSchema = z.infer<
+  typeof deleteFinancialTransactionsSchema
 >;

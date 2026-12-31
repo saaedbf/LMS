@@ -5,7 +5,11 @@ import ActionModal from "@/components/widgets/ActionModal";
 import { Wallet, TrendingDown, TrendingUp, Loader2 } from "lucide-react";
 import { getStudentFinancialSummary } from "@/actions/financialActions";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
-import { DEBT_TYPE_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/financialLabels";
+import {
+  DEBT_TYPE_LABELS,
+  PAYMENT_METHOD_LABELS,
+  getPaymentPurposeLabel,
+} from "@/lib/financialLabels";
 
 type Props = {
   enrollmentId: string;
@@ -211,10 +215,19 @@ export default function FinancialStatusModal({
                             )}
                           </td>
                           <td className="p-2 text-zinc-600">
-                            {isDebt
-                              ? DEBT_TYPE_LABELS[t.debtType || ""] || "-"
-                              : PAYMENT_METHOD_LABELS[t.paymentMethod || ""] ||
-                                "-"}
+                            {isDebt ? (
+                              DEBT_TYPE_LABELS[t.debtType || ""] || "-"
+                            ) : (
+                              <div className="flex flex-col text-[11px]">
+                                <span>
+                                  {PAYMENT_METHOD_LABELS[t.paymentMethod || ""] ||
+                                    "-"}
+                                </span>
+                                <span className="text-zinc-400">
+                                  بابت: {getPaymentPurposeLabel(t.paymentPurpose)}
+                                </span>
+                              </div>
+                            )}
                           </td>
                           <td
                             className={`p-2 font-bold ${

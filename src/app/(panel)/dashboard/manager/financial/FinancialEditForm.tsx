@@ -10,6 +10,7 @@ import { convertJalaliToGregorian } from "@/lib/dateUtils";
 import {
   DEBT_TYPE_OPTIONS,
   PAYMENT_METHOD_OPTIONS,
+  PAYMENT_PURPOSE_OPTIONS,
 } from "@/lib/financialLabels";
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
     amount: number;
     debtType: string | null;
     paymentMethod: string | null;
+    paymentPurpose: string | null;
     date: string | Date;
     description: string | null;
     studentName: string;
@@ -38,6 +40,9 @@ export default function FinancialEditForm({ transaction, setOpen }: Props) {
   const [debtType, setDebtType] = useState(transaction.debtType || "TUITION");
   const [paymentMethod, setPaymentMethod] = useState(
     transaction.paymentMethod || "CASH",
+  );
+  const [paymentPurpose, setPaymentPurpose] = useState(
+    transaction.paymentPurpose || "OTHER",
   );
   const [isPending, startTransition] = useTransition();
 
@@ -61,7 +66,10 @@ export default function FinancialEditForm({ transaction, setOpen }: Props) {
         description: description.trim() || undefined,
         ...(isDebt
           ? { debtType: debtType as any }
-          : { paymentMethod: paymentMethod as any }),
+          : {
+              paymentMethod: paymentMethod as any,
+              paymentPurpose: paymentPurpose as any,
+            }),
       });
 
       if (res.status === "error") {
@@ -102,17 +110,35 @@ export default function FinancialEditForm({ transaction, setOpen }: Props) {
             ))}
           </select>
         ) : (
-          <select
-            value={paymentMethod}
-            onChange={(e) => setPaymentMethod(e.target.value)}
-            className="w-full rounded-lg border border-zinc-300 p-2 text-sm"
-          >
-            {PAYMENT_METHOD_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 p-2 text-sm"
+            >
+              {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-600">
+                بابت
+              </label>
+              <select
+                value={paymentPurpose}
+                onChange={(e) => setPaymentPurpose(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 p-2 text-sm"
+              >
+                {PAYMENT_PURPOSE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         )}
       </div>
 

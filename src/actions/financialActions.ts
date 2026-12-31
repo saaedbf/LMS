@@ -13,14 +13,34 @@ import {
   UpdateFinancialTransactionSchema,
   deleteFinancialTransactionSchema,
   DeleteFinancialTransactionSchema,
+  deleteFinancialTransactionsSchema,
+  DeleteFinancialTransactionsSchema,
 } from "@/lib/schemas/financialSchemas";
 import { ActionResult } from "@/types/index";
 import { ListOptions } from "@/types/myTypes";
 import { revalidatePath } from "next/cache";
 import { parseJalaliDate } from "@/lib/dateUtils";
-import { DebtType, PaymentMethod, TransactionType } from "@prisma/client";
+import {
+  DebtType,
+  PaymentMethod,
+  PaymentPurpose,
+  TransactionType,
+} from "@prisma/client";
+import {
+  DEBT_TYPE_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_PURPOSE_LABELS,
+} from "@/lib/financialLabels";
 
 const FINANCIAL_ROUTE = "/dashboard/manager/financial";
+
+export type FinancialListOptions = ListOptions & {
+  transactionType?: string;
+  fromDate?: string;
+  toDate?: string;
+  category?: string;
+  purpose?: string;
+};
 
 export type FinancialListItem = {
   id: string;
@@ -28,6 +48,7 @@ export type FinancialListItem = {
   amount: bigint;
   debtType: DebtType | null; // ⬅️ به جای string | null
   paymentMethod: PaymentMethod | null; // ⬅️ به جای string | null
+  paymentPurpose: PaymentPurpose | null;
   date: Date;
   description: string | null;
   studentEnrollment: {
@@ -43,7 +64,7 @@ export type FinancialListItem = {
 export async function getFinancialTransactions(
   page: number,
   pageSize: number,
-  options?: ListOptions,
+  options?: FinancialListOptions,
 ): Promise<{ items: FinancialListItem[]; total: number }> {
   const scope = await getScope(PERMISSIONS.MANAGE_FINANCIAL);
   if (isScopeError(scope)) return { items: [], total: 0 };
@@ -55,6 +76,11 @@ export async function getFinancialTransactions(
     sortOrder = "desc",
     searchField,
     searchValue,
+    transactionType,
+    fromDate,
+    toDate,
+    category,
+    purpose,
   } = options ?? {};
 
   const skip = (page - 1) * pageSize;
@@ -65,6 +91,74 @@ export async function getFinancialTransactions(
       academicYearId,
     },
   };
+
+  const andFilters: any[] = [];
+
+  if (transactionType === "DEBT" || transactionType === "PAYMENT") {
+    andFilters.push({ type: transactionType });
+  }
+
+  if (category?.trim()) {
+    const [categoryKind, categoryValue] = category.trim().split(":");
+
+    if (
+      categoryKind === "debt" &&
+      Object.values(DebtType).includes(categoryValue as DebtType)
+    ) {
+      andFilters.push({ type: "DEBT", debtType: categoryValue as DebtType });
+    } else if (
+      categoryKind === "payment" &&
+      Object.values(PaymentMethod).includes(categoryValue as PaymentMethod)
+    ) {
+      andFilters.push({
+        type: "PAYMENT",
+        paymentMethod: categoryValue as PaymentMethod,
+      });
+    }
+  }
+
+  if (purpose?.trim()) {
+    const purposeValue = purpose.trim() as PaymentPurpose;
+    if (Object.values(PaymentPurpose).includes(purposeValue)) {
+      if (purposeValue === "OTHER") {
+        andFilters.push({
+          type: "PAYMENT",
+          OR: [
+            { paymentPurpose: "OTHER" },
+            // رکوردهای قدیمی که فیلد بابت ندارند «سایر» محسوب می‌شوند.
+            { paymentPurpose: null },
+          ],
+        });
+      } else {
+        andFilters.push({ type: "PAYMENT", paymentPurpose: purposeValue });
+      }
+    }
+  }
+
+  if (andFilters.length > 0) {
+    where.AND = andFilters;
+  }
+
+  const dateFilter: { gte?: Date; lte?: Date } = {};
+  if (fromDate?.trim()) {
+    const parsedFrom = parseJalaliDate(fromDate.trim());
+    if (parsedFrom) {
+      const startOfDay = new Date(parsedFrom);
+      startOfDay.setHours(0, 0, 0, 0);
+      dateFilter.gte = startOfDay;
+    }
+  }
+  if (toDate?.trim()) {
+    const parsedTo = parseJalaliDate(toDate.trim());
+    if (parsedTo) {
+      const endOfDay = new Date(parsedTo);
+      endOfDay.setHours(23, 59, 59, 999);
+      dateFilter.lte = endOfDay;
+    }
+  }
+  if (dateFilter.gte || dateFilter.lte) {
+    where.date = dateFilter;
+  }
 
   if (searchField && searchValue?.trim()) {
     const val = searchValue.trim();
@@ -79,9 +173,11 @@ export async function getFinancialTransactions(
         };
         break;
       case "paye":
-        where.studentEnrollment.paye = {
-          title: { contains: val, mode: "insensitive" },
-        };
+        // ستون «پایه / کلاس» هر دو مقدار را جستجو می‌کند؛ مثلاً 806 کلاس را پیدا می‌کند.
+        where.studentEnrollment.OR = [
+          { paye: { title: { contains: val, mode: "insensitive" } } },
+          { klass: { title: { contains: val, mode: "insensitive" } } },
+        ];
         break;
       case "klass":
         where.studentEnrollment.klass = {
@@ -116,6 +212,12 @@ export async function getFinancialTransactions(
       break;
     case "date":
       orderBy = { date: sortOrder };
+      break;
+    case "description":
+      orderBy = { description: sortOrder };
+      break;
+    case "type":
+      orderBy = { type: sortOrder };
       break;
   }
 
@@ -239,8 +341,14 @@ export async function createPaymentsAction(
     }
 
     const { schoolId, academicYearId, username } = scope;
-    const { enrollmentIds, paymentMethod, date, description, amount } =
-      parsed.data;
+    const {
+      enrollmentIds,
+      paymentMethod,
+      paymentPurpose,
+      date,
+      description,
+      amount,
+    } = parsed.data;
 
     const parsedDate = new Date(date);
     if (isNaN(parsedDate.getTime())) {
@@ -270,6 +378,7 @@ export async function createPaymentsAction(
             type: "PAYMENT",
             amount: BigInt(amount),
             paymentMethod,
+            paymentPurpose,
             date: parsedDate,
             description: description || null,
             lastEditedByUsername: username,
@@ -343,6 +452,10 @@ export async function updateFinancialTransactionAction(
       updateData.paymentMethod = parsed.data.paymentMethod;
     }
 
+    if (transaction.type === "PAYMENT" && parsed.data.paymentPurpose) {
+      updateData.paymentPurpose = parsed.data.paymentPurpose;
+    }
+
     await prisma.financialTransaction.update({
       where: { id: transaction.id },
       data: updateData,
@@ -398,6 +511,62 @@ export async function deleteFinancialTransactionAction(
   } catch (error) {
     console.error("deleteFinancialTransactionAction error:", error);
     return { status: "error", error: "خطا در حذف تراکنش" };
+  }
+}
+
+// ==========================================
+// ۵-۲. حذف گروهی تراکنش‌ها (فقط موارد انتخاب‌شده در صفحه جاری)
+// ==========================================
+export async function deleteFinancialTransactionsAction(
+  data: DeleteFinancialTransactionsSchema,
+): Promise<ActionResult<{ deleted: number }>> {
+  try {
+    const parsed = deleteFinancialTransactionsSchema.safeParse(data);
+    if (!parsed.success) {
+      return {
+        status: "error",
+        error: parsed.error.issues[0]?.message || "داده‌های ورودی نامعتبر است",
+      };
+    }
+
+    const scope = await getScope(PERMISSIONS.MANAGE_FINANCIAL);
+    if (isScopeError(scope)) {
+      return { status: "error", error: scope.error };
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.ids));
+
+    const transactions = await prisma.financialTransaction.findMany({
+      where: {
+        id: { in: uniqueIds },
+        studentEnrollment: {
+          schoolId: scope.schoolId,
+          academicYearId: scope.academicYearId,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (transactions.length === 0) {
+      return { status: "error", error: "تراکنشی برای حذف یافت نشد" };
+    }
+
+    const idsToDelete = transactions.map((t) => t.id);
+    const result = await prisma.financialTransaction.deleteMany({
+      where: {
+        id: { in: idsToDelete },
+        studentEnrollment: {
+          schoolId: scope.schoolId,
+          academicYearId: scope.academicYearId,
+        },
+      },
+    });
+
+    revalidatePath(FINANCIAL_ROUTE);
+    return { status: "success", data: { deleted: result.count } };
+  } catch (error) {
+    console.error("deleteFinancialTransactionsAction error:", error);
+    return { status: "error", error: "خطا در حذف گروهی تراکنش‌ها" };
   }
 }
 
@@ -507,6 +676,7 @@ export type StudentFinancialSummary = {
     amount: number;
     debtType: string | null;
     paymentMethod: string | null;
+    paymentPurpose: string | null;
     date: Date;
     description: string | null;
   }>;
@@ -555,6 +725,7 @@ export async function getStudentFinancialSummary(
       amount: Number(t.amount),
       debtType: t.debtType,
       paymentMethod: t.paymentMethod,
+      paymentPurpose: t.paymentPurpose,
       date: t.date,
       description: t.description,
     }));
@@ -607,28 +778,7 @@ export type FinanceRowExport = {
   date: string; // شمسی
   debtType: string | null;
   paymentMethod: string | null;
-};
-
-const DEBT_TYPE_FA: Record<string, string> = {
-  TUITION: "شهریه",
-  SCHOOL_HELP: "کمک به مدرسه",
-  KLASS_TAGHVIATY: "کلاس تقویتی",
-  KLASS_ADVANVE: "کلاس پیشرفته",
-  BOOK: "کتاب",
-  INSURANCE: "بیمه",
-  BOOK_INSURANCE: "کتاب و بیمه",
-  TRIP: "اردو و بازدید",
-  SCHOOL_SERVICE: "سرویس مدرسه",
-  OTHER: "سایر",
-};
-
-const PAYMENT_METHOD_FA: Record<string, string> = {
-  POS: "کارتخوان",
-  CARD_TO_CARD: "کارت به کارت",
-  TRANSFER: "انتقال به حساب",
-  CASH: "نقدی",
-  CHECK: "چک",
-  OTHER: "سایر",
+  paymentPurpose: string | null;
 };
 
 export async function getFinanceData(params: {
@@ -701,10 +851,16 @@ export async function getFinanceData(params: {
         amount: Number(t.amount), // BigInt → number
         description: t.description ?? "-",
         date: t.date.toLocaleDateString("fa-IR"),
-        debtType: t.debtType ? (DEBT_TYPE_FA[t.debtType] ?? t.debtType) : null,
-        paymentMethod: t.paymentMethod
-          ? (PAYMENT_METHOD_FA[t.paymentMethod] ?? t.paymentMethod)
+        debtType: t.debtType
+          ? (DEBT_TYPE_LABELS[t.debtType] ?? t.debtType)
           : null,
+        paymentMethod: t.paymentMethod
+          ? (PAYMENT_METHOD_LABELS[t.paymentMethod] ?? t.paymentMethod)
+          : null,
+        paymentPurpose:
+          t.type === "PAYMENT"
+            ? (PAYMENT_PURPOSE_LABELS[t.paymentPurpose || "OTHER"] ?? "سایر")
+            : null,
       })),
       meta: {
         schoolTitle: school?.title ?? "-",

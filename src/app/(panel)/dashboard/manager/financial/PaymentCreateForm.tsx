@@ -4,14 +4,12 @@ import { useState, useEffect, useTransition, useMemo, useRef } from "react";
 import DatePicker from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
 import persian_fa from "react-date-object/locales/persian_fa";
-import {
-  createDebtsAction,
-  getStudentsForFinancial,
-} from "@/actions/financialActions";
+import { getStudentsForFinancial } from "@/actions/financialActions";
 import { convertJalaliToGregorian } from "@/lib/dateUtils";
-import { DEBT_TYPE_OPTIONS } from "@/lib/financialLabels";
-import { User } from "lucide-react";
-import { PAYMENT_METHOD_OPTIONS } from "@/lib/financialLabels";
+import {
+  PAYMENT_METHOD_OPTIONS,
+  PAYMENT_PURPOSE_OPTIONS,
+} from "@/lib/financialLabels";
 import { createPaymentsAction } from "@/actions/financialActions";
 interface Props {
   payes: { id: number; title: string }[];
@@ -38,10 +36,10 @@ export function PaymentCreateForm({
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [date, setDate] = useState<Date>(new Date());
-  const [debtType, setDebtType] = useState("TUITION");
   const [amount, setAmount] = useState<string>("");
   const [description, setDescription] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
+  const [paymentPurpose, setPaymentPurpose] = useState("OTHER");
   const [isLoadingStudents, setIsLoadingStudents] = useState(false);
   const [message, setMessage] = useState<{
     type: "success" | "error";
@@ -129,9 +127,10 @@ export function PaymentCreateForm({
     setSelectedEnrollmentIds([]);
     setSearchQuery("");
     setDate(new Date());
-    setDebtType("TUITION");
     setAmount("");
     setDescription("");
+    setPaymentMethod("CASH");
+    setPaymentPurpose("OTHER");
     setMessage(null);
   };
 
@@ -160,6 +159,7 @@ export function PaymentCreateForm({
       const res = await createPaymentsAction({
         enrollmentIds: selectedEnrollmentIds,
         paymentMethod: paymentMethod as any,
+        paymentPurpose: paymentPurpose as any,
         date: gregorianDate.toISOString(),
         amount: Number(amount),
         description: description.trim() || undefined,
@@ -205,8 +205,8 @@ export function PaymentCreateForm({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* نوع بدهکاری + تاریخ + مبلغ */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {/* روش پرداخت + بابت + تاریخ + مبلغ */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-600">
               نوع پرداخت
@@ -217,6 +217,23 @@ export function PaymentCreateForm({
               className="w-full rounded-lg border border-zinc-300 p-2 text-sm"
             >
               {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-600">
+              بابت
+            </label>
+            <select
+              value={paymentPurpose}
+              onChange={(e) => setPaymentPurpose(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 p-2 text-sm"
+            >
+              {PAYMENT_PURPOSE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -344,41 +361,51 @@ export function PaymentCreateForm({
 
           <div
             onClick={() => setIsDropdownOpen(true)}
-            className="flex min-h-[42px] cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-zinc-300 bg-white p-1.5"
+            className="cursor-text overflow-hidden rounded-lg border border-zinc-300 bg-white"
           >
-            {selectedStudentsList.map((st: any) => (
-              <span
-                key={st.enrollmentId}
-                className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700"
-              >
-                <span>{st.fullName}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeStudent(st.enrollmentId);
-                  }}
-                  className="mr-0.5 rounded p-0.5 hover:bg-rose-200"
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
-            <input
-              type="text"
-              placeholder={
-                selectedStudentsList.length === 0
-                  ? "نام یا کلاس را جستجو کنید..."
-                  : "جستجوی بیشتر..."
-              }
-              value={searchQuery}
-              onFocus={() => setIsDropdownOpen(true)}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setIsDropdownOpen(true);
-              }}
-              className="min-w-[140px] flex-1 bg-transparent px-2 text-sm focus:outline-none"
-            />
+            <div className="flex h-24 flex-wrap content-start items-start gap-1.5 overflow-y-auto p-1.5">
+              {selectedStudentsList.length === 0 ? (
+                <span className="px-1 py-1.5 text-xs text-zinc-400">
+                  دانش‌آموزی انتخاب نشده است.
+                </span>
+              ) : (
+                selectedStudentsList.map((st: any) => (
+                  <span
+                    key={st.enrollmentId}
+                    className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700"
+                  >
+                    <span>{st.fullName}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeStudent(st.enrollmentId);
+                      }}
+                      className="mr-0.5 rounded p-0.5 hover:bg-rose-200"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+            <div className="border-t border-zinc-200 p-1.5">
+              <input
+                type="text"
+                placeholder={
+                  selectedStudentsList.length === 0
+                    ? "نام یا کلاس را جستجو کنید..."
+                    : "جستجوی بیشتر..."
+                }
+                value={searchQuery}
+                onFocus={() => setIsDropdownOpen(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsDropdownOpen(true);
+                }}
+                className="w-full bg-transparent px-2 py-1 text-sm focus:outline-none"
+              />
+            </div>
           </div>
 
           {isDropdownOpen && (

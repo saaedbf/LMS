@@ -16,6 +16,11 @@ export default async function FinancialPage({ searchParams }: Props) {
   const sortOrder = (params.sortOrder as "asc" | "desc") || "desc";
   const searchField = params.searchField;
   const searchValue = params.searchValue;
+  const transactionType = params.type;
+  const fromDate = params.fromDate;
+  const toDate = params.toDate;
+  const category = params.category;
+  const purpose = params.purpose;
 
   // ⬇⬇ گرفتن context
   const context = await getCurrentContext();
@@ -29,6 +34,11 @@ export default async function FinancialPage({ searchParams }: Props) {
       sortOrder,
       searchField,
       searchValue,
+      transactionType,
+      fromDate,
+      toDate,
+      category,
+      purpose,
     }),
     getFinancialFilterOptions(),
   ]);

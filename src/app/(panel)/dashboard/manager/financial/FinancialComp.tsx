@@ -1,8 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
-import { toast } from "react-toastify";
-import CreateBtn from "@/components/widgets/Elements/CreateBtn";
+import React, { useEffect, useMemo, useState } from "react";
 import HeadTr from "@/components/widgets/Elements/table/HeaddTr";
 import Table from "@/components/widgets/Elements/table/Table";
 import Tbody from "@/components/widgets/Elements/table/Tbody";
@@ -13,20 +11,26 @@ import ThActions from "@/components/widgets/Elements/table/ThActions";
 import SortableTh from "@/components/widgets/Elements/table/SortableTh";
 import TextSearch from "@/components/widgets/Elements/table/TextSearch";
 import DataTableLayout from "@/components/widgets/DataTableLayout";
-import Pagination from "@/components/widgets/Pagination";
 import TitlePage from "@/components/widgets/TitlePage";
 import ActionModal from "@/components/widgets/ActionModal";
 import EditBtn from "@/components/widgets/Elements/EditBtn";
 import BackButton from "@/components/widgets/Elements/BackButton";
-import { Trash2, TrendingDown, TrendingUp } from "lucide-react";
+import { TrendingDown, TrendingUp } from "lucide-react";
 import { convertGregorianToJalali } from "@/lib/dateUtils";
 import { DebtCreateForm } from "./DebtCreateForm";
 import { PaymentCreateForm } from "./PaymentCreateForm";
 import FinancialEditForm from "./FinancialEditForm";
 import FinancialDeleteBtn from "./FinancialDeleteBtn";
-import { DEBT_TYPE_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/financialLabels";
+import FinancialFilters from "./FinancialFilters";
+import FinancialBulkDeleteBtn from "./FinancialBulkDeleteBtn";
+import {
+  DEBT_TYPE_LABELS,
+  PAYMENT_METHOD_LABELS,
+  getPaymentPurposeLabel,
+} from "@/lib/financialLabels";
 import FinancialStatusModal from "./FinancialStatusModal";
 import dynamic from "next/dynamic";
+
 const FinancePdfButton = dynamic(
   () => import("@/components/FinancePdfButton"),
   { ssr: false, loading: () => <span className="text-xs">...</span> },
@@ -35,19 +39,21 @@ const FinanceExcelButton = dynamic(
   () => import("@/components/FinanceExcelButton"),
   { ssr: false, loading: () => <span className="text-xs">...</span> },
 );
+
 type FinancialItem = {
   id: string;
   type: "DEBT" | "PAYMENT";
   amount: bigint;
   debtType: string | null;
   paymentMethod: string | null;
+  paymentPurpose: string | null;
   date: Date;
   description: string | null;
   studentEnrollment: {
     student: { id: string; firstName: string; lastName: string };
     paye: { id: number; title: string } | null;
     klass: { id: string; title: string } | null;
-    id: string; // ⬅️ این خط اضافه شود
+    id: string;
   };
 };
 
@@ -75,6 +81,35 @@ export default function FinancialComp({
   const [openDebt, setOpenDebt] = useState(false);
   const [openPayment, setOpenPayment] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const currentPageIds = useMemo(
+    () => listItems.map((item) => item.id),
+    [listItems],
+  );
+
+  // با تغییر صفحه یا فیلترها، انتخاب‌های صفحه قبلی پاک می‌شوند.
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [listItems]);
+
+  const allCurrentSelected =
+    currentPageIds.length > 0 &&
+    currentPageIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectAllCurrentPage = () => {
+    if (allCurrentSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(currentPageIds);
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
 
   return (
     <div className="p-2">
@@ -98,11 +133,19 @@ export default function FinancialComp({
         />
       </div>
       <div className="container mx-auto px-4 py-2">
+        <FinancialFilters />
+
         <DataTableLayout
           totalCount={totalCount}
           pageSize={pageSize}
           action={
             <div className="flex flex-wrap gap-2">
+              {/* ⬅️ حذف گروهی فقط برای موارد انتخاب‌شده در صفحه جاری */}
+              <FinancialBulkDeleteBtn
+                ids={selectedIds}
+                onDeleted={() => setSelectedIds([])}
+              />
+
               {/* ⬅️ دکمه ثبت بدهکاری */}
               <ActionModal
                 title="ثبت بدهکاری"
@@ -158,6 +201,17 @@ export default function FinancialComp({
           <Table>
             <thead>
               <HeadTr>
+                <th className="w-10 px-3 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allCurrentSelected}
+                    onChange={toggleSelectAllCurrentPage}
+                    disabled={currentPageIds.length === 0}
+                    aria-label="انتخاب همه تراکنش‌های صفحه جاری"
+                    title="انتخاب همه تراکنش‌های صفحه جاری"
+                    className="h-4 w-4 cursor-pointer accent-rose-600"
+                  />
+                </th>
                 <SortableTh field="studentName" sortable title="دانش‌آموز">
                   <TextSearch field="studentName" placeholder="جستجو..." />
                 </SortableTh>
@@ -170,7 +224,7 @@ export default function FinancialComp({
                   </span>
                 </SortableTh>
                 <SortableTh field="category" title="دسته‌بندی">
-                  <span className="text-xs text-gray-400">نوع / روش</span>
+                  <span className="text-xs text-gray-400">نوع / روش / بابت</span>
                 </SortableTh>
                 <SortableTh field="amount" sortable title="مبلغ (تومان)">
                   <span className="text-xs text-gray-400">تومان</span>
@@ -187,11 +241,12 @@ export default function FinancialComp({
             <Tbody>
               {listItems.length === 0 ? (
                 <Tr>
-                  <Td>
-                    <div className="py-6 text-center text-gray-500">
-                      تراکنشی برای نمایش وجود ندارد.
-                    </div>
-                  </Td>
+                  <td
+                    colSpan={9}
+                    className="border border-gray-400 px-6 py-6 text-center text-gray-500"
+                  >
+                    تراکنشی برای نمایش وجود ندارد.
+                  </td>
                 </Tr>
               ) : (
                 listItems.map((item) => {
@@ -200,6 +255,15 @@ export default function FinancialComp({
 
                   return (
                     <Tr key={item.id}>
+                      <td className="border border-gray-400 px-3 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(item.id)}
+                          onChange={() => toggleSelect(item.id)}
+                          aria-label="انتخاب تراکنش"
+                          className="h-4 w-4 cursor-pointer accent-rose-600"
+                        />
+                      </td>
                       <Td>
                         <div className="font-medium text-zinc-900">
                           {item.studentEnrollment.student.firstName}{" "}
@@ -230,12 +294,21 @@ export default function FinancialComp({
                         )}
                       </Td>
                       <Td>
-                        <span className="text-xs text-zinc-600">
-                          {isDebt
-                            ? DEBT_TYPE_LABELS[item.debtType || ""] || "-"
-                            : PAYMENT_METHOD_LABELS[item.paymentMethod || ""] ||
-                              "-"}
-                        </span>
+                        {isDebt ? (
+                          <span className="text-xs text-zinc-600">
+                            {DEBT_TYPE_LABELS[item.debtType || ""] || "-"}
+                          </span>
+                        ) : (
+                          <div className="flex flex-col gap-0.5 text-xs text-zinc-600">
+                            <span>
+                              {PAYMENT_METHOD_LABELS[item.paymentMethod || ""] ||
+                                "-"}
+                            </span>
+                            <span className="text-[11px] text-zinc-500">
+                              بابت: {getPaymentPurposeLabel(item.paymentPurpose)}
+                            </span>
+                          </div>
+                        )}
                       </Td>
                       <Td>
                         <span
@@ -283,6 +356,7 @@ export default function FinancialComp({
                                 amount: Number(item.amount),
                                 debtType: item.debtType,
                                 paymentMethod: item.paymentMethod,
+                                paymentPurpose: item.paymentPurpose,
                                 date: item.date,
                                 description: item.description,
                                 studentName: `${item.studentEnrollment.student.firstName} ${item.studentEnrollment.student.lastName}`,
